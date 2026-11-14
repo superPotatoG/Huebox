@@ -12,6 +12,7 @@
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include "Audio/HueAudio.h"
 #include "Game/ExhibitManager.h"
 #include "Grid/HueBoard.h"
 #include "Player/HueBuildToolComponent.h"
@@ -244,6 +245,8 @@ void APulseBlock::FlashBlocked(EHueDir Face)
 	FlashFace = Face;
 	bFlashing = true;
 	RefreshVisuals();
+	// A dull knock with every red flash (bursts thin out in the audio subsystem).
+	UHueAudioSubsystem::Play(this, EHueCue::Blocked);
 
 	// Method-pointer timer: the delegate is bound to this UObject, so it can never fire into a dead actor, and
 	// EndPlay clears it explicitly. Re-flashing restarts the same handle.

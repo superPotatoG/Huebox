@@ -1,5 +1,6 @@
 #include "Rig/ReactiveRig.h"
 
+#include "Audio/HueAudio.h"
 #include "Blocks/PulseBlock.h"
 #include "Core/HueboxSettings.h"
 #include "Rig/HuePerformerSkin.h"
@@ -551,6 +552,7 @@ void AReactiveRig::PerformKeyAction(EHueColor KeyColor)
 	{
 		return; // already down: no move, nothing breaks
 	}
+	UHueAudioSubsystem::Play(this, EHueCue::KeyMove);
 
 	// The lock this key opens: an unbroken board of its colour, when the performer is within reach (strike zone).
 	// The panel disappears when the hit lands, a moment later; the way is open from now on.
@@ -698,6 +700,7 @@ void AReactiveRig::ShatterStageBoard(int32 Index)
 
 	FStageBoard& Board = StageBoards[Index];
 	Board.bShattered = true;
+	UHueAudioSubsystem::Play(this, EHueCue::GlassBreak);
 	UStaticMeshComponent* Panel = StageBoardMeshes.IsValidIndex(Index) ? StageBoardMeshes[Index].Get() : nullptr;
 	if (StageBoardLabels.IsValidIndex(Index) && StageBoardLabels[Index])
 	{
@@ -853,6 +856,7 @@ void AReactiveRig::CheckStageBoardContact()
 		const FVector ContactLocal(Board.ContactFraction * TrackLength, 0.f, HueRigPrivate::CarriageCenterZ);
 		Carriage->SetWorldLocation(GetActorTransform().TransformPosition(ContactLocal), false, nullptr, ETeleportType::TeleportPhysics);
 		FreezeMotion();
+		UHueAudioSubsystem::Play(this, EHueCue::Crash);
 
 		// Presentation: she falls backwards (the skin's crash animation, held on its last pose).
 		KeyActionTimeLeft = 0.f;

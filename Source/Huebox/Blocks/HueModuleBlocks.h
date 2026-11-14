@@ -46,7 +46,7 @@ public:
 
 /**
  * Delay block: one-way along Facing. Stores one pulse and releases it (same colour and direction) after
- * DelaySeconds (0..6 s in 0.25 s steps). While it holds a pulse, new pulses are rejected (occupied).
+ * DelaySeconds (0..8 s in 0.25 s steps). While it holds a pulse, new pulses are rejected (occupied).
  */
 UCLASS()
 class HUEBOX_API AHueDelayBlock : public APulseBlock
@@ -57,8 +57,11 @@ public:
 	AHueDelayBlock();
 
 	static constexpr float MinDelay = 0.f;
-	static constexpr float MaxDelay = 6.f;
+	/** 8 s: enough for the shortest brake route of Level 2 (a 6 s cap left a compact route without a solution). */
+	static constexpr float MaxDelay = 8.f;
 	static constexpr float DelayStep = 0.25f;
+	/** Shift + Z / X moves this many steps at once (1 s). */
+	static constexpr int32 CoarseSteps = 4;
 
 	virtual EPulseResponse ReceivePulse(FPulseData& Pulse, UPulseSubsystem& Sim) override;
 	virtual void OnScheduledEvent(int32 EventTag, UPulseSubsystem& Sim) override;
@@ -72,9 +75,9 @@ public:
 	virtual FLinearColor GetArtGlowColor() const override;
 
 	float GetDelaySeconds() const { return DelaySeconds; }
-	/** Snaps to 0.25 s steps and clamps to [0, 6]. */
+	/** Snaps to 0.25 s steps and clamps to [0, 8]. */
 	void SetDelaySeconds(float NewDelay);
-	/** +/- Steps * 0.25 s (Z / X keys). */
+	/** +/- Steps * 0.25 s (Z / X keys; Shift: CoarseSteps at once). */
 	void AdjustDelay(int32 Steps);
 	bool IsHolding() const { return bHolding; }
 
@@ -83,7 +86,7 @@ protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 
 	/** Newly placed delays start at 0 s so the player has to tune them (Z / X). */
-	UPROPERTY(EditAnywhere, Category = "Hue|Delay", meta = (ClampMin = "0", ClampMax = "6", UIMin = "0", UIMax = "6"))
+	UPROPERTY(EditAnywhere, Category = "Hue|Delay", meta = (ClampMin = "0", ClampMax = "8", UIMin = "0", UIMax = "8"))
 	float DelaySeconds = 0.0f;
 
 	bool bHolding = false;

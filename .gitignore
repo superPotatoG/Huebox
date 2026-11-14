@@ -51,3 +51,6 @@ Content/__ExternalActors__/ThirdPerson/
 Content/__ExternalObjects__/ThirdPerson/
 Content/Collections/
 Content/Developers/
+
+# Generated sound effects (Scripts/audio/gen_sfx.py writes them; the imported assets live in Content/Huebox/Audio)
+Scripts/audio/wav/

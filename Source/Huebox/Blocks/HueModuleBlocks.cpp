@@ -1,5 +1,6 @@
 #include "Blocks/HueModuleBlocks.h"
 
+#include "Audio/HueAudio.h"
 #include "Grid/HueBoard.h"
 #include "Simulation/PulseSubsystem.h"
 
@@ -413,6 +414,8 @@ EPulseResponse AHueMixerBlock::ReceivePulse(FPulseData& Pulse, UPulseSubsystem& 
 		const int32 NewId = Sim.EmitPulse(Mixed, Cell, Facing, NowMs, OutOps);
 		if (NewId != INDEX_NONE)
 		{
+			// Softly: the notes of both lights sounding together (R + C -> the whole chord).
+			UHueAudioSubsystem::PlayColor(this, Mixed, 0.35f);
 			NoteOutput(FString::Printf(TEXT("%s (%s+%s, dt %.2fs)"), *FormatOutput(Mixed, Facing, NowMs),
 				HueColor::Label(FirstColor), HueColor::Label(SecondColor), HueTime::MsToSeconds(DeltaMs)));
 			// Spelled out in primary slots, so the rule shows itself: the parts add up (R[R--] + C[-GB] -> W[RGB]).

@@ -31,6 +31,8 @@ namespace HueTutorialPrivate
 {
 	/** Board i sits at (i * BoardSpacing, 0, 0) relative to the builder. */
 	constexpr float BoardSpacing = 1800.f;
+	/** Level 2: the exhibition box stands this far east of the rehearsal (both have 14 m stages). */
+	constexpr float Level2BoardSpacing = 2200.f;
 	/** Supply pickups float this high above the ground. */
 	constexpr float PickupHeight = 30.f;
 	/** Default cell size of AHueBoard (used only to probe the floor before boards exist). */
@@ -496,15 +498,86 @@ void AHueTutorialBuilder::MakeLevel2Layouts(TArray<FHueBoardLayout>& OutLayouts)
 
 	OutLayouts.Reset();
 
-	// ---- Level 2: exhibition box ------------------------------------------------------------------------------------
+	// Level 2 is its own map (Lvl_Exhibit, AHueExhibitBuilder) with two boards: the rehearsal, then the exhibition box.
+	// Both share one stage (1400 cm track, same glass, strike zone and far marker) and one rhythm - push at 0.75 s,
+	// yellow at 4.25 s, pull back at 4.75 s - so the box only adds the brake (and a bigger board to route on).
+
+	// ---- Level 2a: rehearsal ----------------------------------------------------------------------------------------
+	// The bridge from exercise 4 (3 modules) to the box (17): three jobs from one activation, 8 modules. A source base
+	// with two C outputs (east, south) and a receiver with three faces (north, east, south): the south C becomes the
+	// push, the east C - held back - the pull, and the R + G key pair makes the yellow. One delay is tight (the yellow,
+	// three settings), the other only has to come late enough (the pull back, once she is past the far marker).
+	{
+		FHueBoardLayout& Layout = OutLayouts.Add_GetRef(MakeLayout(0,
+			TEXT("Level 2a · Rehearsal"),
+			TEXT("A rehearsal of the commission, without the brake: from one activation the dancer leaves her partner, ")
+			TEXT("breaks the yellow glass, runs past the far marker and is pulled back past the centre. The base fires two ")
+			TEXT("C pulses (east, south); the R and G sources are for the yellow. {Supply}. Each job has its own face of the ")
+			TEXT("receiver: push R, yellow R + G, pull back C.")));
+		Layout.GridSize = FIntPoint(7, 7);
+		Layout.TrackLength = 1400.f;
+
+		Layout.Blocks = {
+			MakeSourceBase(3, 5, { EHueDir::East, EHueDir::South }, EHueColor::B),
+			MakeReceiver(3, 2, { EHueDir::North, EHueDir::East, EHueDir::South }),
+			// The key pair, shipped: R runs along row 1 under the receiver and off the east edge, G along row 0 off the
+			// west edge. They meet only if R is brought down to row 0.
+			MakeSource(0, 1, EHueDir::East, EHueColor::A),
+			MakeSource(6, 0, EHueDir::West, EHueColor::G),
+		};
+
+		// The baseline needs 4 turns, 1 shift, 2 delays, 1 mixer; two spare turns for the player's own routes.
+		Layout.Pickups = {
+			MakePickup(EHueModuleType::Turn, 6, 100.f, 820.f),
+			MakePickup(EHueModuleType::ColorShift, 1, 260.f, 820.f),
+			MakePickup(EHueModuleType::Delay, 2, 420.f, 820.f),
+			MakePickup(EHueModuleType::Mixer, 1, 580.f, 820.f),
+		};
+
+		FHueObjective Leave = MakeObjective(EHueObjectiveType::LeaveStart, TEXT("Leaves her partner"));
+		Leave.TrackFraction = 0.12f;
+		// The stage of the exhibition box (same glass, zone and far marker): what works here works there.
+		FHueObjective YellowBoard = MakeObjective(EHueObjectiveType::BreakBoard, TEXT("Break the yellow glass"));
+		YellowBoard.Color = EHueColor::Y;
+		YellowBoard.ZoneMin = 0.6025f;
+		YellowBoard.ZoneMax = 0.7625f;
+		YellowBoard.TrackFraction = 0.80f;
+		FHueObjective PastFar = MakeObjective(EHueObjectiveType::PassFarMarker, TEXT("Runs past the far marker"));
+		PastFar.TrackFraction = 0.857f;
+		// The centre: where the exhibition box's stop spotlight will be (0.42 - 0.57).
+		FHueObjective PulledBack = MakeObjective(EHueObjectiveType::ReturnBelow, TEXT("Pulled back past the centre marker"));
+		PulledBack.TrackFraction = 0.50f;
+		Layout.Objectives = { Leave, YellowBoard, PastFar, PulledBack };
+
+		// Baseline (8 modules), receiver deliveries A 0.75 s, Y 4.25 s, B 4.75 s - the box's first three:
+		// Push: C(3,4) South turns the south C into R -> receiver north face at 0.75 s.
+		// Yellow: T(1,1) W + T(1,0) E bring R down to row 0 and on to M(3,0) North (1.00 s); G from (6,0) is there at
+		//   0.75 s (dt 0.25 s). Y leaves at 1.00 s, D(3,1) North (1.25 s) 2.75 s -> receiver south face at 4.25 s (move at
+		//   ~0.68; 2.50 / 3.00 s also break the glass).
+		// Pull back: T(5,5) W + T(5,2) N bring the east C round to D(4,2) West (1.50 s), 3.00 s -> receiver east face
+		//   at 4.75 s (she turns at ~0.79, peaks at ~0.92: past the far marker), then she is pulled back to her partner.
+		Layout.SolutionBlocks = {
+			MakeBlock(EHueBlockKind::ColorShift, 3, 4, EHueDir::South, true),
+
+			MakeBlock(EHueBlockKind::Turn, 1, 1, EHueDir::West, true),
+			MakeBlock(EHueBlockKind::Turn, 1, 0, EHueDir::East, true),
+			MakeBlock(EHueBlockKind::Mixer, 3, 0, EHueDir::North, true),
+			MakeDelay(3, 1, EHueDir::North, 2.75f, true),
+
+			MakeBlock(EHueBlockKind::Turn, 5, 5, EHueDir::West, true),
+			MakeBlock(EHueBlockKind::Turn, 5, 2, EHueDir::North, true),
+			MakeDelay(4, 2, EHueDir::West, 3.0f, true),
+		};
+	}
+
+	// ---- Level 2b: exhibition box -----------------------------------------------------------------------------------
 	// GDD 4: one activation, the whole performance. Four jobs reach one receiver through its four faces: the push (A),
 	// the yellow move (A + G), the pull back (B) and the brake (A + B = N). The source base fires B through all four
 	// faces at once; the yellow needs the separate A and G sources (four B pulses cannot make three A and two B).
 	// No new rule: routing (ex 1), shift and delay (ex 2), mixing (ex 3) and the colour key (ex 4) together.
-	// Its own map (Lvl_Exhibit, AHueExhibitBuilder), so the board sits at the builder's origin.
 	{
-		FHueBoardLayout& Layout = OutLayouts.Add_GetRef(MakeLayout(0,
-			TEXT("Level 2 · Exhibition Box"),
+		FHueBoardLayout& Layout = OutLayouts.Add_GetRef(MakeLayout(1,
+			TEXT("Level 2b · Exhibition Box"),
 			TEXT("The commission, from one activation: the dancer leaves her partner, breaks the yellow glass, runs past the ")
 			TEXT("far marker, is pulled back and stops in the central spotlight. The base fires four C pulses (east, north, ")
 			TEXT("west, south); the R and G sources are for the yellow. {Supply}. Each job needs its own way into the receiver: ")
@@ -512,6 +585,8 @@ void AHueTutorialBuilder::MakeLevel2Layouts(TArray<FHueBoardLayout>& OutLayouts)
 		Layout.GridSize = FIntPoint(8, 8);
 		// A longer stage than the exercises: the strike zone, the far marker and the stop spotlight do not overlap.
 		Layout.TrackLength = 1400.f;
+		// Two 14 m stages side by side need more room than the exercises' 18 m spacing gives (8 m between theatres).
+		Layout.Origin = FVector(Level2BoardSpacing, 0.f, 0.f);
 
 		Layout.Blocks = {
 			MakeSourceBase(3, 5, { EHueDir::East, EHueDir::North, EHueDir::West, EHueDir::South }, EHueColor::B),

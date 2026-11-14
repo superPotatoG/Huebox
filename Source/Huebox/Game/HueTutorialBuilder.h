@@ -145,7 +145,8 @@ public:
 
 	/** The tutorial exercises: the three of the GDD, then the colour key. */
 	static void MakeDefaultTutorialLayouts(TArray<FHueBoardLayout>& OutLayouts);
-	/** Level 2, the exhibition box (8 x 8, a source base with four outputs). */
+	/** Level 2: the rehearsal (7 x 7, a base with two outputs, no brake), then the exhibition box (8 x 8, a base with
+	 *  four outputs). Both on the same stage with the same rhythm. */
 	static void MakeLevel2Layouts(TArray<FHueBoardLayout>& OutLayouts);
 	/** The sandbox: one large board without objectives, a removable source and receiver on it. */
 	static void MakeSandboxLayouts(TArray<FHueBoardLayout>& OutLayouts);

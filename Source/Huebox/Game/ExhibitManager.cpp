@@ -15,6 +15,7 @@
 #include "Misc/Parse.h"
 #include "TimerManager.h"
 
+#include "Audio/HueAudio.h"
 #include "Blocks/HueFixedBlocks.h"
 #include "Blocks/HueModuleBlocks.h"
 #include "Game/HueboxGameMode.h"
@@ -537,6 +538,7 @@ bool AExhibitManager::StartRun(AHueBoard* Board)
 	}
 
 	SetState(EHueRunState::Running);
+	UHueAudioSubsystem::Play(this, EHueCue::RunStart);
 	PushFeedback(EHueFeedbackKind::Info, FString::Printf(TEXT("Run started: %s"), *Board->GetBoardName()), Board);
 	return true;
 }
@@ -626,6 +628,7 @@ void AExhibitManager::ResetAttemptInternal(bool bQuiet)
 
 	if (!bQuiet && bHadAttempt)
 	{
+		UHueAudioSubsystem::Play(this, EHueCue::RunReset);
 		PushFeedback(EHueFeedbackKind::Info, TEXT("Reset - layout kept"), Board);
 	}
 }
@@ -664,7 +667,28 @@ void AExhibitManager::HandleRunComplete()
 		PushFeedback(EHueFeedbackKind::Success, FString::Printf(TEXT("%s complete!"), *Board->GetBoardName()), Board);
 	}
 
+	// The last board of the level gets the bigger flourish.
+	UHueAudioSubsystem::Play(this, AreAllBoardsCompleted() ? EHueCue::LevelComplete : EHueCue::BoardComplete);
 	UpdateHighlights();
+}
+
+bool AExhibitManager::AreAllBoardsCompleted() const
+{
+	bool bAny = false;
+	for (const TObjectPtr<AHueBoard>& Board : Boards)
+	{
+		if (!IsValid(Board))
+		{
+			continue;
+		}
+		// A board without objectives (the sandbox) is never "done".
+		if (!Board->IsCompleted() || Board->GetObjectives().Num() == 0)
+		{
+			return false;
+		}
+		bAny = true;
+	}
+	return bAny;
 }
 
 void AExhibitManager::HandleRunTimeout()
@@ -696,6 +720,7 @@ void AExhibitManager::HandleRunTimeout()
 	}
 
 	EndReason = FString::Printf(TEXT("Time limit (%s s) reached"), *HueExhibitPrivate::FormatSeconds(LimitSeconds));
+	UHueAudioSubsystem::Play(this, EHueCue::RunFailed);
 	PushFeedback(EHueFeedbackKind::Error,
 		FString::Printf(TEXT("%s - %s stopped at %d%% of the track. Press R to reset."),
 			*EndReason, IsValid(Rig) ? *Rig->GetPerformerName().ToLower() : TEXT("carriage"),

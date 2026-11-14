@@ -26,11 +26,13 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/WorldSettings.h"
+#include "Misc/PackageName.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include "Audio/HueAudio.h"
 #include "Blocks/HueFixedBlocks.h"
 #include "Blocks/HueModuleBlocks.h"
 #include "Blocks/PulseBlock.h"
@@ -1458,7 +1460,9 @@ bool FHueboxSimDelayTest::RunTest(const FString& Parameters)
 	// Same colour as stored (B); the rejected A never got through.
 	ExpectHistory(*this, TEXT("Delayed pulse"), Receiver->GetAppliedHistory(), { MakeEvent(2.25f, EHueColor::B) });
 
-	// Tuning rules: 0.25 s steps, clamped to [0, 6] (Z / X keys).
+	// Tuning rules: 0.25 s steps, clamped to [0, 8] (Z / X keys; Shift: 1 s steps).
+	TestEqual(TEXT("The cap is 8 s"), AHueDelayBlock::MaxDelay, 8.f);
+	TestEqual(TEXT("A coarse step is 1 s"), AHueDelayBlock::CoarseSteps * AHueDelayBlock::DelayStep, 1.f);
 	Delay->SetDelaySeconds(2.5f);
 	TestEqual(TEXT("SetDelaySeconds(2.5)"), Delay->GetDelaySeconds(), 2.5f);
 	Delay->SetDelaySeconds(1.1f);
@@ -1468,9 +1472,13 @@ bool FHueboxSimDelayTest::RunTest(const FString& Parameters)
 	Delay->AdjustDelay(-2);
 	TestEqual(TEXT("AdjustDelay(-2)"), Delay->GetDelaySeconds(), 0.75f);
 	Delay->SetDelaySeconds(7.f);
-	TestEqual(TEXT("SetDelaySeconds clamps to 6 s"), Delay->GetDelaySeconds(), AHueDelayBlock::MaxDelay);
+	TestEqual(TEXT("SetDelaySeconds(7) is allowed (above the old 6 s cap)"), Delay->GetDelaySeconds(), 7.f);
+	Delay->AdjustDelay(AHueDelayBlock::CoarseSteps);
+	TestEqual(TEXT("A coarse step from 7 s stops at the 8 s cap"), Delay->GetDelaySeconds(), AHueDelayBlock::MaxDelay);
+	Delay->SetDelaySeconds(9.f);
+	TestEqual(TEXT("SetDelaySeconds clamps to 8 s"), Delay->GetDelaySeconds(), AHueDelayBlock::MaxDelay);
 	Delay->AdjustDelay(1);
-	TestEqual(TEXT("AdjustDelay stops at 6 s"), Delay->GetDelaySeconds(), AHueDelayBlock::MaxDelay);
+	TestEqual(TEXT("AdjustDelay stops at 8 s"), Delay->GetDelaySeconds(), AHueDelayBlock::MaxDelay);
 	Delay->SetDelaySeconds(-1.f);
 	TestEqual(TEXT("SetDelaySeconds clamps to 0 s"), Delay->GetDelaySeconds(), AHueDelayBlock::MinDelay);
 	Delay->AdjustDelay(-1);
@@ -2401,6 +2409,158 @@ bool FHueboxTutorialExercise4Test::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHueboxLevel2RehearsalTest, "Huebox.Tutorial.Level2Rehearsal", HUEBOX_TEST_FLAGS)
+bool FHueboxLevel2RehearsalTest::RunTest(const FString& Parameters)
+{
+	using namespace HueboxTests;
+
+	TArray<FHueBoardLayout> Layouts;
+	AHueTutorialBuilder::MakeLevel2Layouts(Layouts);
+	UTEST_EQUAL(TEXT("Level 2: the rehearsal, then the exhibition box"), Layouts.Num(), 2);
+	const FHueBoardLayout& Layout = Layouts[0];
+	const FHueBoardLayout& Box = Layouts[1];
+	CheckTutorialLayoutData(*this, Layout);
+	TestEqual(TEXT("Rehearsal: 7 x 7 grid"), Layout.GridSize, FIntPoint(7, 7));
+
+	// The bridge between exercise 4 (3 modules) and the box (17).
+	TestTrue(FString::Printf(TEXT("Rehearsal: a step between exercise 4 and the box (%d modules, box %d)"),
+		Layout.SolutionBlocks.Num(), Box.SolutionBlocks.Num()),
+		Layout.SolutionBlocks.Num() > 3 && 2 * Layout.SolutionBlocks.Num() < Box.SolutionBlocks.Num());
+
+	// The box's stage: same track, glass, strike zone and far marker - what works here works there.
+	TestEqual(TEXT("Rehearsal: the box's track length"), Layout.TrackLength, Box.TrackLength);
+	const FHueObjective* Glass = FindObjective(Layout, EHueObjectiveType::BreakBoard);
+	const FHueObjective* BoxGlass = FindObjective(Box, EHueObjectiveType::BreakBoard);
+	const FHueObjective* FarMarker = FindObjective(Layout, EHueObjectiveType::PassFarMarker);
+	const FHueObjective* BoxFarMarker = FindObjective(Box, EHueObjectiveType::PassFarMarker);
+	const FHueObjective* PulledBack = FindObjective(Layout, EHueObjectiveType::ReturnBelow);
+	UTEST_TRUE(TEXT("Rehearsal: glass, far marker and centre marker"), Glass && BoxGlass && FarMarker && BoxFarMarker && PulledBack);
+	TestTrue(TEXT("Rehearsal: the box's glass and strike zone"), Glass->Color == BoxGlass->Color
+		&& Glass->ZoneMin == BoxGlass->ZoneMin && Glass->ZoneMax == BoxGlass->ZoneMax && Glass->TrackFraction == BoxGlass->TrackFraction);
+	TestEqual(TEXT("Rehearsal: the box's far marker"), FarMarker->TrackFraction, BoxFarMarker->TrackFraction);
+	TestNull(TEXT("Rehearsal: no brake (the box adds it)"), FindObjective(Layout, EHueObjectiveType::StopInZone));
+
+	// One map, two theatres: the box's stage starts well east of the rehearsal's.
+	const float RehearsalStageEnd = Layout.Origin.X + Layout.RigOffset.X + Layout.TrackLength;
+	const float BoxStageStart = Box.Origin.X + Box.RigOffset.X;
+	TestTrue(FString::Printf(TEXT("Level 2: the two stages keep apart (%.0f cm)"), BoxStageStart - RehearsalStageEnd),
+		BoxStageStart - RehearsalStageEnd >= 600.f);
+
+	FHueTestWorld TestWorld;
+	UPulseSubsystem* Sim = TestWorld.GetSim();
+	UTEST_NOT_NULL(TEXT("Pulse subsystem"), Sim);
+	Sim->SetVisualsEnabled(false);
+	FTutorialFixture Fixture;
+	UTEST_TRUE(TEXT("Rehearsal spawned"), SpawnTutorialBoard(*this, TestWorld, Layout, Fixture));
+
+	int32 BaseOutputs = 0;
+	Fixture.Board->ForEachBlock([&BaseOutputs](APulseBlock& Block)
+	{
+		const AHueSourceBlock* Source = Cast<AHueSourceBlock>(&Block);
+		if (Source && Source->IsMultiOutput() && Source->GetEmitColor() == EHueColor::B)
+		{
+			TArray<EHueDir> Faces;
+			Source->GetEmitFaces(Faces);
+			BaseOutputs = Faces.Num();
+		}
+	});
+	TestEqual(TEXT("Rehearsal: a C base with two outputs"), BaseOutputs, 2);
+	TestEqual(TEXT("Rehearsal: a receiver with three faces"), Fixture.Receiver->GetAcceptFaces().Num(), 3);
+
+	struct FPredictedOutcome
+	{
+		float MoveFraction = -1.f;
+		bool bCrashed = false;
+	};
+	auto Predict = [&Fixture](const TArray<FHueColorEvent>& History)
+	{
+		FPredictedOutcome Outcome;
+		Fixture.Rig->PredictMotion(History, Fixture.Board->RunTimeLimitSeconds, 1.f / 120.f,
+			[&Outcome](const FHueRigSample& Sample, float)
+			{
+				if (Sample.bKeyAction && Outcome.MoveFraction < 0.f)
+				{
+					Outcome.MoveFraction = Sample.KeyActionFraction;
+				}
+				Outcome.bCrashed |= Sample.bCrashed;
+			});
+		return Outcome;
+	};
+
+	// As shipped: only the south C reaches the receiver (she leans on her partner); R and G leave the board.
+	{
+		FLogicRun Unsolved;
+		UTEST_TRUE(TEXT("Unsolved run"), RunTutorialLogic(*this, Sim, Fixture, 1.0 / 30.0, Unsolved));
+		ExpectHistory(*this, TEXT("Rehearsal unsolved"), Unsolved.History, { MakeEvent(0.75f, EHueColor::B) });
+		TestFalse(TEXT("Rehearsal unsolved: objectives not complete"), EvaluateTutorialObjectives(Fixture, Unsolved.History).bComplete);
+	}
+
+	// Without the yellow she runs into the glass; without the pull back she never comes back.
+	TestTrue(TEXT("Rehearsal: without the yellow she runs into the glass"),
+		Predict({ MakeEvent(0.75f, EHueColor::A), MakeEvent(4.75f, EHueColor::B) }).bCrashed);
+	TestFalse(TEXT("Rehearsal: without the pull back it is not complete"),
+		EvaluateTutorialObjectives(Fixture, { MakeEvent(0.75f, EHueColor::A), MakeEvent(4.25f, EHueColor::Y) }).bComplete);
+
+	// Baseline: the box's first three deliveries.
+	AHueTutorialBuilder::InstallSolution(Fixture.Board, Layout);
+	const TArray<FHueColorEvent> ExpectedSolved = { MakeEvent(0.75f, EHueColor::A), MakeEvent(4.25f, EHueColor::Y), MakeEvent(4.75f, EHueColor::B) };
+	FLogicRun Solved;
+	UTEST_TRUE(TEXT("Solved run"), RunTutorialLogic(*this, Sim, Fixture, 1.0 / 30.0, Solved));
+	ExpectHistory(*this, TEXT("Rehearsal solved"), Solved.History, ExpectedSolved);
+	TestEqual(FString::Printf(TEXT("Rehearsal solved: no warnings. Log: %s"), *DescribeFeedback(Solved.Feedback)),
+		CountFeedbackOfKind(Solved.Feedback, EHueFeedbackKind::Warning) + CountFeedbackOfKind(Solved.Feedback, EHueFeedbackKind::Error), 0);
+	TestEqual(TEXT("Rehearsal solved: no conflict at the receiver"), Solved.ConflictCount, 0);
+	const FObjectiveRun Objectives = EvaluateTutorialObjectives(Fixture, Solved.History);
+	TestTrue(TEXT("Rehearsal solved: every objective in order"), Objectives.bComplete);
+	TestFalse(TEXT("Rehearsal solved: no crash"), Predict(Solved.History).bCrashed);
+	AddInfo(FString::Printf(TEXT("Rehearsal: history [%s], move at %.3f, peak %.3f, objectives complete at %.2f s"),
+		*DescribeHistory(Solved.History), Predict(Solved.History).MoveFraction, Objectives.Prediction.MaxFraction, Objectives.CompletedAt));
+
+	FLogicRun SingleStep;
+	UTEST_TRUE(TEXT("Replay in a single step"), RunTutorialLogic(*this, Sim, Fixture, 20.0, SingleStep));
+	ExpectHistory(*this, TEXT("Rehearsal replay, one 20 s step"), SingleStep.History, ExpectedSolved);
+
+	// Timing windows, each delay swept on its own (the other at its baseline).
+	auto SweepDelay = [&](const FIntPoint& Cell, const TCHAR* Job)
+	{
+		AHueDelayBlock* Delay = Cast<AHueDelayBlock>(Fixture.Board->GetBlockAt(Cell));
+		if (!TestNotNull(FString::Printf(TEXT("Rehearsal: %s delay at (%d,%d)"), Job, Cell.X, Cell.Y), Delay))
+		{
+			return FString();
+		}
+		const float Baseline = Delay->GetDelaySeconds();
+		TArray<FString> Working;
+		TArray<FString> Outcomes;
+		const int32 MaxSteps = FMath::RoundToInt(AHueDelayBlock::MaxDelay / AHueDelayBlock::DelayStep);
+		for (int32 Steps = 0; Steps <= MaxSteps; ++Steps)
+		{
+			const float Seconds = Steps * AHueDelayBlock::DelayStep;
+			Delay->SetDelaySeconds(Seconds);
+			FLogicRun Run;
+			if (!RunTutorialLogic(*this, Sim, Fixture, 1.0 / 30.0, Run))
+			{
+				break;
+			}
+			const FObjectiveRun Result = EvaluateTutorialObjectives(Fixture, Run.History);
+			const FPredictedOutcome Outcome = Predict(Run.History);
+			if (Result.bComplete)
+			{
+				Working.Add(FString::Printf(TEXT("%.2f"), Seconds));
+			}
+			Outcomes.Add(FString::Printf(TEXT("%.2f->%.3f%s%s"), Seconds, Result.Prediction.MaxFraction,
+				Outcome.bCrashed ? TEXT("x") : TEXT(""), Result.bComplete ? TEXT("*") : TEXT("")));
+		}
+		Delay->SetDelaySeconds(Baseline);
+		AddInfo(FString::Printf(TEXT("Rehearsal %s delay sweep (delay -> peak, x crash, * complete): %s"), Job, *FString::Join(Outcomes, TEXT(" "))));
+		return FString::Join(Working, TEXT(" "));
+	};
+	TestEqual(TEXT("Rehearsal: the yellow delays that work (baseline and one step either side)"), SweepDelay(FIntPoint(3, 1), TEXT("yellow")), FString(TEXT("2.50 2.75 3.00")));
+	const FString PullBack = SweepDelay(FIntPoint(4, 2), TEXT("pull-back"));
+	TestTrue(FString::Printf(TEXT("Rehearsal: the baseline pull back works (%s)"), *PullBack), PullBack.Contains(TEXT("3.00")));
+	TestFalse(FString::Printf(TEXT("Rehearsal: a pull back before the far marker fails (%s)"), *PullBack), PullBack.Contains(TEXT("2.50")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHueboxLevel2SampleTest, "Huebox.Tutorial.Level2Sample", HUEBOX_TEST_FLAGS)
 bool FHueboxLevel2SampleTest::RunTest(const FString& Parameters)
 {
@@ -2408,8 +2568,8 @@ bool FHueboxLevel2SampleTest::RunTest(const FString& Parameters)
 
 	TArray<FHueBoardLayout> Layouts;
 	AHueTutorialBuilder::MakeLevel2Layouts(Layouts);
-	UTEST_EQUAL(TEXT("Level 2 is one board (its own map)"), Layouts.Num(), 1);
-	const FHueBoardLayout& Layout = Layouts[0];
+	UTEST_EQUAL(TEXT("Level 2: the rehearsal, then the exhibition box"), Layouts.Num(), 2);
+	const FHueBoardLayout& Layout = Layouts[1];
 	CheckTutorialLayoutData(*this, Layout);
 	TestEqual(TEXT("Level 2: 8 x 8 grid (GDD 4)"), Layout.GridSize, FIntPoint(8, 8));
 
@@ -3083,6 +3243,27 @@ bool FHueboxBuildSandboxSupplyTest::RunTest(const FString& Parameters)
 	TestColor(*this, TEXT("Z twice: back past C to W (the ring wraps)"), Source->GetEmitColor(), EHueColor::N);
 	Tool->AdjustTargetDelay(+2);
 	TestColor(*this, TEXT("Colour ring both ways"), Source->GetEmitColor(), EHueColor::A);
+	Tool->AdjustTargetDelay(+1, /*bCoarse*/ true);
+	TestColor(*this, TEXT("Shift + X on a source still walks one colour"), Source->GetEmitColor(), EHueColor::G);
+	Tool->AdjustTargetDelay(-1, /*bCoarse*/ true);
+	TestColor(*this, TEXT("Shift + Z: back to R"), Source->GetEmitColor(), EHueColor::A);
+
+	// A delay: Z / X take 0.25 s steps, with Shift 1 s steps, up to the 8 s cap.
+	{
+		AHueDelayBlock* Delay = AddDelay(*this, Board, FIntPoint(3, 3), EHueDir::East, 1.0f);
+		UTEST_NOT_NULL(TEXT("A delay on the board"), Delay);
+		Tool->SetTargetCell(Board, FIntPoint(3, 3));
+		Tool->AdjustTargetDelay(+1, /*bCoarse*/ true);
+		TestEqual(TEXT("Shift + X: +1 s"), Delay->GetDelaySeconds(), 2.0f);
+		Tool->AdjustTargetDelay(-1);
+		TestEqual(TEXT("Z: -0.25 s"), Delay->GetDelaySeconds(), 1.75f);
+		Delay->SetDelaySeconds(7.5f);
+		Tool->AdjustTargetDelay(+1, /*bCoarse*/ true);
+		TestEqual(TEXT("Shift + X near the cap stops at 8 s"), Delay->GetDelaySeconds(), AHueDelayBlock::MaxDelay);
+		Tool->AdjustTargetDelay(+1);
+		TestEqual(TEXT("X at the cap changes nothing"), Delay->GetDelaySeconds(), AHueDelayBlock::MaxDelay);
+		Board->RemoveBlock(Delay);
+	}
 
 	// A receiver: drives the board's rig as soon as it is placed.
 	Supply->SelectSlot(2);
@@ -3132,7 +3313,7 @@ bool FHueboxLevelsLayoutsTest::RunTest(const FString& Parameters)
 		Sandbox[0].Blocks.Num() > 0 && !Sandbox[0].Blocks.ContainsByPredicate([](const FHueBlockSpec& Spec) { return !Spec.bRemovable; }));
 
 	// The builder subclasses carry those layouts as their defaults (what the maps place).
-	TestEqual(TEXT("AHueExhibitBuilder: one board"), GetDefault<AHueExhibitBuilder>()->GetLayouts().Num(), 1);
+	TestEqual(TEXT("AHueExhibitBuilder: two boards (rehearsal, exhibition box)"), GetDefault<AHueExhibitBuilder>()->GetLayouts().Num(), 2);
 	TestEqual(TEXT("AHueSandboxBuilder: one board"), GetDefault<AHueSandboxBuilder>()->GetLayouts().Num(), 1);
 	TestEqual(TEXT("AHueTutorialBuilder: four boards"), GetDefault<AHueTutorialBuilder>()->GetLayouts().Num(), 4);
 	return true;
@@ -3495,6 +3676,36 @@ bool FHueboxShadowPuppetTest::RunTest(const FString& Parameters)
 	Rig->ResetRig();
 	TestFalse(TEXT("Reset: back on her feet"), Dancer->HasFallen());
 	TestEqual(TEXT("Reset: facing her partner again"), Dancer->GetFacing(), -1.f);
+	return true;
+}
+
+// =============================================================================================================
+// Audio
+// =============================================================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHueboxAudioCuesTest, "Huebox.Audio.Cues", HUEBOX_TEST_FLAGS)
+bool FHueboxAudioCuesTest::RunTest(const FString& Parameters)
+{
+	// Every cue and every colour chord names an imported sound asset (Scripts/audio/gen_sfx.py + import_audio.py), and
+	// no two share one. Playing is not tested: automation worlds stay silent by design.
+	TSet<FString> Names;
+	auto CheckAsset = [this, &Names](const FString& Name)
+	{
+		TestFalse(FString::Printf(TEXT("%s: one asset per cue"), *Name), Names.Contains(Name));
+		Names.Add(Name);
+		const FString Path = UHueAudioSubsystem::GetAssetPath(Name);
+		TestTrue(FString::Printf(TEXT("%s exists (%s)"), *Name, *Path), FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Path)));
+	};
+	for (int32 Index = 0; Index < static_cast<int32>(EHueCue::Count); ++Index)
+	{
+		CheckAsset(UHueAudioSubsystem::GetCueAssetName(static_cast<EHueCue>(Index)));
+	}
+	for (const EHueColor Color : { EHueColor::A, EHueColor::B, EHueColor::N, EHueColor::G, EHueColor::Y, EHueColor::M, EHueColor::V })
+	{
+		CheckAsset(UHueAudioSubsystem::GetColorAssetName(Color));
+	}
+	TestEqual(TEXT("Colour chords carry the player-facing letter"), UHueAudioSubsystem::GetColorAssetName(EHueColor::N), FString(TEXT("SFX_Color_W")));
+	TestEqual(TEXT("Cue assets carry the cue's name"), UHueAudioSubsystem::GetCueAssetName(EHueCue::LevelComplete), FString(TEXT("SFX_LevelComplete")));
 	return true;
 }
 

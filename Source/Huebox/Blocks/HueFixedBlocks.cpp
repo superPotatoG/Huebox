@@ -1,5 +1,6 @@
 #include "Blocks/HueFixedBlocks.h"
 
+#include "Audio/HueAudio.h"
 #include "Rig/ReactiveRig.h"
 #include "Simulation/PulseSubsystem.h"
 
@@ -220,6 +221,7 @@ void AHueReceiverBlock::DeliverKeyColors(UPulseSubsystem& Sim)
 		{
 			Rig->PerformKeyAction(Key);
 		}
+		UHueAudioSubsystem::PlayColor(this, Key, 0.8f);
 		NoteOutput(FString::Printf(TEXT("%s move @%.2fs"), HueColor::Label(Key), TimeSeconds));
 		Sim.Report(EHueFeedbackKind::Info,
 			FString::Printf(TEXT("Receiver -> %s: the %s move"), HueColor::Label(Key), HueColor::Name(Key)), Cell);
@@ -273,6 +275,8 @@ void AHueReceiverBlock::ResolveMotionGroup(UPulseSubsystem& Sim)
 	{
 		Rig->ApplyColor(NewColor);
 	}
+	// The colour reaching her, as its chord (the receiver is where the light becomes the performance).
+	UHueAudioSubsystem::PlayColor(this, NewColor);
 
 	NoteOutput(FString::Printf(TEXT("applied %s @%.2fs"), HueColor::Label(NewColor), TimeSeconds));
 	// The reason, not only the letter: the dancer's motion follows from her partner's colour.
@@ -452,6 +456,7 @@ void AHueBrickBlock::OnTimeGroupEnd(UPulseSubsystem& Sim)
 	BrokenAtMs = Sim.GetSimTimeMs();
 	NoteOutput(FString::Printf(TEXT("broken @%.2fs"), HueTime::MsToSeconds(BrokenAtMs)));
 	RefreshVisuals();
+	UHueAudioSubsystem::Play(this, EHueCue::BrickBreak);
 }
 
 void AHueBrickBlock::ResetBlock()

@@ -914,7 +914,7 @@ void AHueBuilderPawn::HandleDelayDown()
 	if (HasCursor() && BuildTool)
 	{
 		PushToolTarget();
-		BuildTool->AdjustTargetDelay(-1);
+		BuildTool->AdjustTargetDelay(-1, UHueBuildToolComponent::IsCoarseModifierDown(this));
 	}
 }
 
@@ -923,7 +923,7 @@ void AHueBuilderPawn::HandleDelayUp()
 	if (HasCursor() && BuildTool)
 	{
 		PushToolTarget();
-		BuildTool->AdjustTargetDelay(+1);
+		BuildTool->AdjustTargetDelay(+1, UHueBuildToolComponent::IsCoarseModifierDown(this));
 	}
 }
 

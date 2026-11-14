@@ -1,5 +1,6 @@
 #include "Grid/HueBoard.h"
 
+#include "Audio/HueAudio.h"
 #include "Blocks/PulseBlock.h"
 #include "Blocks/HueFixedBlocks.h"
 #include "Rig/ReactiveRig.h"
@@ -679,6 +680,11 @@ void AHueBoard::TickObjectives(float DeltaSeconds)
 		}
 	}
 
+	// A chime for each step of the commission; the last one is the board's own flourish (the exhibit manager's).
+	if (CurrentObjective > Before && CurrentObjective < Objectives.Num())
+	{
+		UHueAudioSubsystem::Play(this, EHueCue::Objective);
+	}
 	for (int32 Index = Before; Index < CurrentObjective && Objectives.IsValidIndex(Index); ++Index)
 	{
 		const FString Message = FString::Printf(TEXT("Objective %d/%d done: %s"), Index + 1, Objectives.Num(), *Objectives[Index].Description);

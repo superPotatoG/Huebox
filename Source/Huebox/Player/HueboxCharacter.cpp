@@ -365,7 +365,7 @@ void AHueboxCharacter::HandleDelayDown()
 {
 	if (BuildTool)
 	{
-		BuildTool->AdjustTargetDelay(-1);
+		BuildTool->AdjustTargetDelay(-1, UHueBuildToolComponent::IsCoarseModifierDown(this));
 	}
 }
 
@@ -373,7 +373,7 @@ void AHueboxCharacter::HandleDelayUp()
 {
 	if (BuildTool)
 	{
-		BuildTool->AdjustTargetDelay(+1);
+		BuildTool->AdjustTargetDelay(+1, UHueBuildToolComponent::IsCoarseModifierDown(this));
 	}
 }
 

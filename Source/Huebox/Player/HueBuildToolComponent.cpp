@@ -1,5 +1,6 @@
 #include "Player/HueBuildToolComponent.h"
 
+#include "Audio/HueAudio.h"
 #include "Blocks/HueFixedBlocks.h"
 #include "Blocks/HueModuleBlocks.h"
 #include "Blocks/PulseBlock.h"
@@ -9,7 +10,10 @@
 #include "Game/ExhibitManager.h"
 #include "Game/HueboxGameMode.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Grid/HueBoard.h"
+#include "InputCoreTypes.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Player/HueInteractable.h"
@@ -464,15 +468,17 @@ void UHueBuildToolComponent::RotateTargetOrPreview(int32 Steps)
 				return;
 			}
 			Block->RotateBy(Steps);
+			UHueAudioSubsystem::Play(this, EHueCue::Rotate);
 			return;
 		}
 	}
 
 	// Nothing rotatable targeted: rotate the placement preview instead.
 	PreviewFacing = HueDir::Rotate(PreviewFacing, Steps);
+	UHueAudioSubsystem::Play(this, EHueCue::Rotate, 0.6f);
 }
 
-void UHueBuildToolComponent::AdjustTargetDelay(int32 Steps)
+void UHueBuildToolComponent::AdjustTargetDelay(int32 Steps, bool bCoarse)
 {
 	APulseBlock* TargetBlock = (Target.Kind == EHueTargetKind::Block) ? Target.Block.Get() : nullptr;
 
@@ -502,18 +508,36 @@ void UHueBuildToolComponent::AdjustTargetDelay(int32 Steps)
 	}
 
 	const float Before = Delay->GetDelaySeconds();
-	Delay->AdjustDelay(Steps);
+	Delay->AdjustDelay(bCoarse ? Steps * AHueDelayBlock::CoarseSteps : Steps);
 	const float After = Delay->GetDelaySeconds();
+	const bool bAtMax = After >= AHueDelayBlock::MaxDelay - UE_KINDA_SMALL_NUMBER;
+	const bool bAtMin = After <= AHueDelayBlock::MinDelay + UE_KINDA_SMALL_NUMBER;
 
-	if (FMath::IsNearlyEqual(Before, After))
+	if (FMath::IsNearlyEqual(Before, After) && bAtMax && Steps > 0)
 	{
-		ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("Delay %.2f s (%s)"), After,
-			After <= AHueDelayBlock::MinDelay + UE_KINDA_SMALL_NUMBER ? TEXT("minimum") : TEXT("maximum")));
+		// The cap is a rule, not a dead end: say what to do instead.
+		UHueAudioSubsystem::Play(this, EHueCue::Denied);
+		ShowMessage(EHueFeedbackKind::Info, FString::Printf(
+			TEXT("Delay %.2f s is the maximum - to hold a pulse longer, pass it through a second delay or take a longer route"), After));
+	}
+	else if (FMath::IsNearlyEqual(Before, After) && bAtMin && Steps < 0)
+	{
+		UHueAudioSubsystem::Play(this, EHueCue::Denied);
+		ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("Delay %.2f s (minimum)"), After));
 	}
 	else
 	{
-		ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("Delay %.2f s"), After));
+		// The dial's tick rises with the delay (0 s low, 8 s high): the ear follows the setting.
+		UHueAudioSubsystem::Play(this, EHueCue::DelayTick, 1.f, 0.8f + 0.4f * After / AHueDelayBlock::MaxDelay);
+		ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("Delay %.2f s%s"), After, bAtMax ? TEXT(" (maximum)") : TEXT("")));
 	}
+}
+
+bool UHueBuildToolComponent::IsCoarseModifierDown(const AActor* Owner)
+{
+	const APawn* Pawn = Cast<APawn>(Owner);
+	const APlayerController* Controller = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	return Controller && (Controller->IsInputKeyDown(EKeys::LeftShift) || Controller->IsInputKeyDown(EKeys::RightShift));
 }
 
 void UHueBuildToolComponent::CycleTargetColor(APulseBlock& Block, int32 Steps)
@@ -534,12 +558,14 @@ void UHueBuildToolComponent::CycleTargetColor(APulseBlock& Block, int32 Steps)
 	if (AHueSourceBlock* Source = Cast<AHueSourceBlock>(&Block))
 	{
 		Source->SetEmitColor(Next(Source->GetEmitColor()));
+		UHueAudioSubsystem::PlayColor(this, Source->GetEmitColor(), 0.5f);
 		ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("Source emits %s (%s)"),
 			*HueColor::LabelWithSlots(Source->GetEmitColor()), HueColor::Name(Source->GetEmitColor())));
 	}
 	else if (AHueBrickBlock* Brick = Cast<AHueBrickBlock>(&Block))
 	{
 		Brick->SetBrickColor(Next(Brick->GetBrickColor()));
+		UHueAudioSubsystem::PlayColor(this, Brick->GetBrickColor(), 0.5f);
 		ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("Brick opens for %s (%s)"),
 			*HueColor::LabelWithSlots(Brick->GetBrickColor()), HueColor::Name(Brick->GetBrickColor())));
 	}
@@ -619,6 +645,7 @@ bool UHueBuildToolComponent::TryPlaceSelected()
 		return false;
 	}
 	SelectNextFilledSlotIfEmpty();
+	UHueAudioSubsystem::Play(this, EHueCue::Place);
 	return true;
 }
 
@@ -677,6 +704,7 @@ bool UHueBuildToolComponent::TryCollectBlock(APulseBlock* Block)
 	ensureMsgf(Added == 1, TEXT("Inventory refused a module after CanAdd succeeded"));
 
 	SelectIfNothingSelected(Type);
+	UHueAudioSubsystem::Play(this, EHueCue::Collect);
 	ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("Collected %s"), *Name));
 	return true;
 }
@@ -721,6 +749,7 @@ int32 UHueBuildToolComponent::TryCollectPickup(AHueModulePickup* Pickup)
 	}
 
 	SelectIfNothingSelected(Type);
+	UHueAudioSubsystem::Play(this, EHueCue::Collect);
 
 	if (Left > 0)
 	{
@@ -740,6 +769,12 @@ void UHueBuildToolComponent::ShowMessage(EHueFeedbackKind Kind, const FString& M
 	if (Message.IsEmpty())
 	{
 		return;
+	}
+
+	// Every warning of the tool is a refused action (locked while running, occupied cell, fixed unit, full tray).
+	if (Kind == EHueFeedbackKind::Warning || Kind == EHueFeedbackKind::Error)
+	{
+		UHueAudioSubsystem::Play(this, EHueCue::Denied);
 	}
 
 	if (AExhibitManager* Manager = AExhibitManager::Get(this))

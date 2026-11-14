@@ -1,5 +1,6 @@
 #include "Player/HueboxPlayerController.h"
 
+#include "Audio/HueAudio.h"
 #include "Core/HueTypes.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -210,6 +211,7 @@ void AHueboxPlayerController::HandleMenuBack()
 	// Esc / P closes the pause menu; the title screen has nowhere to go back to.
 	if (Menu == EHueMenu::Pause)
 	{
+		UHueAudioSubsystem::Play(this, EHueCue::UiBack);
 		CloseMenu();
 	}
 }
@@ -223,7 +225,7 @@ void AHueboxPlayerController::GetMenuItemsFor(EHueMenu InMenu, TArray<FHueMenuIt
 	{
 	case EHueMenu::Main:
 		OutItems.Add({ TEXT("Level 1 · The Prototype Table"), TEXT("Four short exercises: routing, push and pull, a stop, a colour key."), EHueMenuAction::OpenTutorial });
-		OutItems.Add({ TEXT("Level 2 · The Exhibition Box"), TEXT("The whole performance from one activation."), EHueMenuAction::OpenExhibit });
+		OutItems.Add({ TEXT("Level 2 · The Exhibition Box"), TEXT("A rehearsal, then the whole performance from one activation."), EHueMenuAction::OpenExhibit });
 		OutItems.Add({ TEXT("Sandbox"), TEXT("Free building in first person: every block, unlimited, any skin."), EHueMenuAction::OpenSandbox });
 		OutItems.Add({ TEXT("Quit"), TEXT("Close the game."), EHueMenuAction::Quit });
 		break;
@@ -262,6 +264,7 @@ void AHueboxPlayerController::MoveMenuSelection(int32 Delta)
 	if (Num > 0)
 	{
 		MenuSelection = ((MenuSelection + Delta) % Num + Num) % Num;
+		UHueAudioSubsystem::Play(this, EHueCue::UiMove);
 	}
 }
 
@@ -274,10 +277,12 @@ void AHueboxPlayerController::TogglePauseMenu()
 {
 	if (Menu == EHueMenu::Pause)
 	{
+		UHueAudioSubsystem::Play(this, EHueCue::UiBack);
 		CloseMenu();
 	}
 	else if (Menu == EHueMenu::None)
 	{
+		UHueAudioSubsystem::Play(this, EHueCue::UiMove);
 		ShowMenu(EHueMenu::Pause);
 	}
 }
@@ -323,6 +328,8 @@ void AHueboxPlayerController::ActivateMenuItem(int32 Index)
 		return;
 	}
 	MenuSelection = Index;
+	// Menu sounds outlive a level change (the clapper still sounds while the next level loads).
+	UHueAudioSubsystem::Play(this, Items[Index].Action == EHueMenuAction::Resume ? EHueCue::UiBack : EHueCue::UiConfirm);
 
 	// Leaving the level: the next world starts unpaused and without a menu (the title screen opens its own).
 	auto Travel = [this](const FString& Map, const FString& Options)

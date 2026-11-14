@@ -45,6 +45,8 @@ public:
 	void ResetAttempt();
 
 	EHueRunState GetState() const { return State; }
+	/** Every board of the level (with objectives) has been completed at least once. */
+	bool AreAllBoardsCompleted() const;
 	AHueBoard* GetActiveBoard() const { return ActiveBoard; }
 	/** Placement / collection / rotation / delay edits are only allowed in Build. */
 	bool IsEditingAllowed() const { return State == EHueRunState::Build; }

@@ -78,9 +78,11 @@ public:
 	void SecondaryAction();
 	/** Q / E: rotate the targeted removable block, otherwise the placement preview. */
 	void RotateTargetOrPreview(int32 Steps);
-	/** Z / X: +/- Steps * 0.25 s on the targeted delay block; on a removable source or brick (sandbox) the next /
-	 *  previous colour instead. */
-	void AdjustTargetDelay(int32 Steps);
+	/** Z / X: +/- Steps * 0.25 s on the targeted delay block (bCoarse, Shift held: Steps * 1 s); on a removable source or
+	 *  brick (sandbox) the next / previous colour instead (one colour per press either way). */
+	void AdjustTargetDelay(int32 Steps, bool bCoarse = false);
+	/** Shift held on the player controller of Owner (a pawn): Z / X take coarse delay steps. */
+	static bool IsCoarseModifierDown(const AActor* Owner);
 	/** Wheel / 1..6 on the active inventory. */
 	void CycleSelection(int32 Delta);
 	void SelectSlot(int32 Index);

@@ -1223,7 +1223,8 @@ void AHueboxHUD::DrawTargetPanel(const UHueBuildToolComponent* Tool, EHudContext
 		if (const AHueDelayBlock* Delay = Cast<AHueDelayBlock>(Block))
 		{
 			HueHUD::AddLine(Lines, bCanEdit
-				? FString::Printf(TEXT("Delay %.2f s    Z / X: -/+ %.2f s"), Delay->GetDelaySeconds(), AHueDelayBlock::DelayStep)
+				? FString::Printf(TEXT("Delay %.2f s (max %.0f)    Z / X: -/+ %.2f s, with Shift %.0f s"), Delay->GetDelaySeconds(),
+					AHueDelayBlock::MaxDelay, AHueDelayBlock::DelayStep, AHueDelayBlock::DelayStep * AHueDelayBlock::CoarseSteps)
 				: FString::Printf(TEXT("Delay %.2f s"), Delay->GetDelaySeconds()), HueHUD::TextColor);
 		}
 

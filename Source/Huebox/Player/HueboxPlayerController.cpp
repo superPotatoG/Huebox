@@ -226,8 +226,10 @@ void AHueboxPlayerController::HandleMenuBack()
 		UHueAudioSubsystem::Play(this, EHueCue::UiBack);
 		CloseMenu();
 	}
-	else if (Menu == EHueMenu::Card)
+	else if (Menu == EHueMenu::Card && IsMenuInputSettled())
 	{
+		// Settled first, like confirm: an Esc / P meant for the game as a card appears must not throw the card away
+		// (a level's completion card does not come back).
 		UHueAudioSubsystem::Play(this, EHueCue::UiBack);
 		DismissCard();
 	}
@@ -408,6 +410,12 @@ void AHueboxPlayerController::SetPawnInputBlocked(bool bBlocked)
 		else
 		{
 			ControlledPawn->EnableInput(this);
+		}
+		// A key held when the menu opened is released while the pawn hears nothing: forget it both ways, so the build
+		// cursor neither repeats on its own nor swallows the next tap.
+		if (AHueBuilderPawn* Builder = Cast<AHueBuilderPawn>(ControlledPawn))
+		{
+			Builder->ResetHeldInput();
 		}
 	}
 }

@@ -45,8 +45,8 @@ namespace HuePlaytestPrivate
 		case EHuePlaytestEvent::RunReset:       return TEXT("reset");
 		case EHuePlaytestEvent::Blocked:        return TEXT("red flash (own module: port / direction)");
 		case EHuePlaytestEvent::OtherFlash:     return TEXT("red flash (fixed block / timing / mixing)");
-		case EHuePlaytestEvent::HelpOpened:     return TEXT("help opened");
-		case EHuePlaytestEvent::HelpClosed:     return TEXT("help hidden");
+		case EHuePlaytestEvent::HelpOpened:     return TEXT("help opened (H)");
+		case EHuePlaytestEvent::HelpClosed:     return TEXT("help hidden (H)");
 		case EHuePlaytestEvent::Placed:         return TEXT("placed");
 		case EHuePlaytestEvent::Collected:      return TEXT("collected");
 		case EHuePlaytestEvent::LevelCompleted: return TEXT("level complete");
@@ -84,12 +84,28 @@ void UHuePlaytestLog::Initialize(FSubsystemCollectionBase& Collection)
 	StartNewSession();
 }
 
+void UHuePlaytestLog::Deinitialize()
+{
+	// Quitting: whatever a locked file kept from disk is written now (or to an "_unsaved" copy).
+	if (bEnabled && bDirty && EventLines.Num() > 0)
+	{
+		WriteFiles(/*bFinal*/ true);
+	}
+	Super::Deinitialize();
+}
+
 void UHuePlaytestLog::StartNewSession()
 {
+	// The last tester's data first, if the files were locked when it changed.
+	if (bEnabled && bDirty && EventLines.Num() > 0)
+	{
+		WriteFiles(/*bFinal*/ true);
+	}
 	Stats.Reset();
 	EventLines.Reset();
 	RunCount = 0;
 	bWarnedWriteFailure = false;
+	bDirty = false;
 	SessionStart = FPlatformTime::Seconds();
 	if (!bEnabled)
 	{
@@ -119,6 +135,7 @@ UHuePlaytestLog::FBoardStats& UHuePlaytestLog::StatsFor(const FString& Level, co
 	FBoardStats& Added = Stats.AddDefaulted_GetRef();
 	Added.Level = Level;
 	Added.Board = Board;
+	Added.bHelpOpenWhenSeen = bHelpOpen;
 	return Added;
 }
 
@@ -137,6 +154,10 @@ void UHuePlaytestLog::Record(const UObject* WorldContext, EHuePlaytestEvent Even
 	if (Event == EHuePlaytestEvent::RunStarted)
 	{
 		++RunCount;
+	}
+	if (Event == EHuePlaytestEvent::LevelStarted)
+	{
+		bHelpOpen = true; // a new level, a new pawn: its help panel starts open
 	}
 
 	// Per-board counters (the form's columns).
@@ -160,12 +181,17 @@ void UHuePlaytestLog::Record(const UObject* WorldContext, EHuePlaytestEvent Even
 		case EHuePlaytestEvent::RunCompleted:  S.Completed = S.Completed < 0.0 ? Now : S.Completed; break;
 		case EHuePlaytestEvent::Blocked:       ++S.Blocked; break;
 		case EHuePlaytestEvent::OtherFlash:    ++S.OtherFlashes; break;
-		case EHuePlaytestEvent::HelpOpened:    ++S.HelpReopened; break;
+		case EHuePlaytestEvent::HelpOpened:    ++S.HelpOpened; break;
 		case EHuePlaytestEvent::HelpClosed:    S.HelpHidden = S.HelpHidden < 0.0 ? Now : S.HelpHidden; break;
 		case EHuePlaytestEvent::Placed:        ++S.Placed; break;
 		case EHuePlaytestEvent::Collected:     ++S.Collected; break;
 		default: break;
 		}
+	}
+	// The panel's state follows every toggle (also one away from any board); a board's row took it when first seen.
+	if (Event == EHuePlaytestEvent::HelpOpened || Event == EHuePlaytestEvent::HelpClosed)
+	{
+		bHelpOpen = Event == EHuePlaytestEvent::HelpOpened;
 	}
 
 	EventLines.Add(FString::Printf(TEXT("%s,%s,%s,%s,%s,%d,%s"), *FormatClock(Now), *Field(FDateTime::Now().ToString(TEXT("%H:%M:%S"))),
@@ -173,7 +199,7 @@ void UHuePlaytestLog::Record(const UObject* WorldContext, EHuePlaytestEvent Even
 	WriteFiles();
 }
 
-void UHuePlaytestLog::WriteFiles()
+void UHuePlaytestLog::WriteFiles(bool bFinal)
 {
 	using namespace HuePlaytestPrivate;
 
@@ -190,23 +216,31 @@ void UHuePlaytestLog::WriteFiles()
 	auto Clock = [](double Seconds) { return Seconds < 0.0 ? FString(TEXT("-")) : FormatClock(Seconds); };
 	for (const FBoardStats& S : Stats)
 	{
-		// The help panel starts open: when it was hidden, and how often it was opened again.
-		const FString Help = FString::Printf(TEXT("open at start; %s; reopened %d"),
-			S.HelpHidden < 0.0 ? TEXT("not hidden") : *FString::Printf(TEXT("hidden %s"), *FormatClock(S.HelpHidden)), S.HelpReopened);
+		// One help panel per pawn: how it was when this board came up, when it was hidden here, how often opened here.
+		const FString Help = FString::Printf(TEXT("%s when first seen; %s; opened %d"), S.bHelpOpenWhenSeen ? TEXT("open") : TEXT("hidden"),
+			S.HelpHidden < 0.0 ? TEXT("not hidden here") : *FString::Printf(TEXT("hidden %s"), *FormatClock(S.HelpHidden)), S.HelpOpened);
 		Summary += FString::Printf(TEXT("%s,%s,%s,%s,%s,%s,%d,%d,%d,%s,%d,%d") LINE_TERMINATOR, *Field(S.Level), *Field(S.Board), *Clock(S.FirstSeen),
 			*Clock(S.Start), *Clock(S.FirstDelivery), *Clock(S.Completed), S.Runs, S.Blocked, S.OtherFlashes, *Field(Help), S.Placed, S.Collected);
 	}
 
-	const bool bEvents = FFileHelper::SaveStringToFile(Events, *EventsPath, FFileHelper::EEncodingOptions::ForceUTF8);
-	const bool bSummary = FFileHelper::SaveStringToFile(Summary, *SummaryPath, FFileHelper::EEncodingOptions::ForceUTF8);
-	if ((!bEvents || !bSummary) && !bWarnedWriteFailure)
+	bool bEvents = FFileHelper::SaveStringToFile(Events, *EventsPath, FFileHelper::EEncodingOptions::ForceUTF8);
+	bool bSummary = FFileHelper::SaveStringToFile(Summary, *SummaryPath, FFileHelper::EEncodingOptions::ForceUTF8);
+	if (bFinal)
 	{
-		// Usually the file is open in a spreadsheet: nothing is lost, the next event writes everything again.
+		// The session ends and a file is still locked: its data goes next to it instead of being lost.
+		auto Unsaved = [](const FString& Path) { return FPaths::GetPath(Path) / FPaths::GetBaseFilename(Path) + TEXT("_unsaved.csv"); };
+		bEvents = bEvents || FFileHelper::SaveStringToFile(Events, *Unsaved(EventsPath), FFileHelper::EEncodingOptions::ForceUTF8);
+		bSummary = bSummary || FFileHelper::SaveStringToFile(Summary, *Unsaved(SummaryPath), FFileHelper::EEncodingOptions::ForceUTF8);
+	}
+	bDirty = !bEvents || !bSummary;
+	if (bDirty && !bWarnedWriteFailure)
+	{
+		// Usually the file is open in a spreadsheet: the next event writes everything again.
 		bWarnedWriteFailure = true;
 		UE_LOG(LogHuebox, Warning, TEXT("HuePlaytestLog: could not write %s - is it open in another program? It is written again with the next event."),
 			!bEvents ? *EventsPath : *SummaryPath);
 	}
-	else if (bEvents && bSummary)
+	else if (!bDirty)
 	{
 		bWarnedWriteFailure = false;
 	}

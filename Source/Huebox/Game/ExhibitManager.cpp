@@ -48,6 +48,59 @@ namespace HueExhibitPrivate
 			: FString::Printf(TEXT("%.1f"), Seconds);
 	}
 
+	/**
+	 * Would a pulse of Color leaving Start travelling Dir reach a receiver through one of its open faces, still Color?
+	 * A plain walk over the layout - no simulation, no side effects: turns turn it, shifts (entered the right way)
+	 * change it, delays (entered the right way) and broken bricks let it pass, empty cells too; a mixer, barrier,
+	 * source, closed face, standing brick or the board's edge ends it.
+	 */
+	bool WouldReachReceiver(const AHueBoard& Board, FIntPoint Cell, EHueDir Dir, EHueColor Color)
+	{
+		const EHueColor Key = Color;
+		for (int32 Step = 0; Step < 256; ++Step)
+		{
+			Cell += HueDir::ToOffset(Dir);
+			if (!Board.IsInside(Cell))
+			{
+				return false;
+			}
+			const APulseBlock* Block = Board.GetBlockAt(Cell);
+			if (!Block)
+			{
+				continue;
+			}
+			if (const AHueReceiverBlock* Receiver = Cast<AHueReceiverBlock>(Block))
+			{
+				return Color == Key && Receiver->GetAcceptFaces().Contains(HueDir::Opposite(Dir));
+			}
+			if (const AHueTurnBlock* Turn = Cast<AHueTurnBlock>(Block))
+			{
+				EHueDir Exit = Dir;
+				if (!Turn->TryTurn(Dir, Exit))
+				{
+					return false;
+				}
+				Dir = Exit;
+				continue;
+			}
+			if (Block->IsA<AHueColorShiftBlock>() || Block->IsA<AHueDelayBlock>())
+			{
+				if (Dir != Block->GetFacing())
+				{
+					return false;
+				}
+				Color = Block->IsA<AHueColorShiftBlock>() ? HueColor::Shift(Color) : Color;
+				continue;
+			}
+			if (const AHueBrickBlock* Brick = Cast<AHueBrickBlock>(Block); Brick && Brick->IsBroken())
+			{
+				continue;
+			}
+			return false;
+		}
+		return false;
+	}
+
 	const TCHAR* StateName(EHueRunState State)
 	{
 		switch (State)
@@ -820,27 +873,18 @@ void AExhibitManager::HandleRunFailed(const FString& Reason)
 	EndReason = Reason;
 	SetState(EHueRunState::Ended);
 
-	// Key colours still on their way (travelling, or held in a delay) are cleared with the run: the report needs to know
-	// that they existed - a key that would have come too late is not a missing key.
+	// A key colour still held back in a delay is cleared with the run: the report needs to know it existed - a key that
+	// would have come too late is not a missing key. Only one whose way on really ends at an open face of the receiver
+	// counts (a misrouted key is a routing problem, not a timing one).
 	PendingKeysAtEnd.Reset();
-	if (UPulseSubsystem* PulseSim = Sim.Get())
-	{
-		TArray<FHuePulseSnapshot> Snapshots;
-		PulseSim->GetPulseSnapshots(Snapshots);
-		for (const FHuePulseSnapshot& Snapshot : Snapshots)
-		{
-			if (!HueColor::DrivesRig(Snapshot.Color))
-			{
-				PendingKeysAtEnd.AddUnique(Snapshot.Color);
-			}
-		}
-	}
 	if (IsValid(Board))
 	{
-		Board->ForEachBlock([this](APulseBlock& Block)
+		AHueBoard& BoardRef = *Board;
+		Board->ForEachBlock([this, &BoardRef](APulseBlock& Block)
 		{
 			const AHueDelayBlock* Delay = Cast<AHueDelayBlock>(&Block);
-			if (Delay && Delay->IsHolding() && !HueColor::DrivesRig(Delay->GetHeldColor()))
+			if (Delay && Delay->IsHolding() && !HueColor::DrivesRig(Delay->GetHeldColor())
+				&& HueExhibitPrivate::WouldReachReceiver(BoardRef, Delay->GetCell(), Delay->GetFacing(), Delay->GetHeldColor()))
 			{
 				PendingKeysAtEnd.AddUnique(Delay->GetHeldColor());
 			}

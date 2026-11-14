@@ -35,8 +35,9 @@ enum class EHuePlaytestEvent : uint8
  * instance, across levels): every event with its session time, and one summary row per board with the columns of
  * ProjectManagement/Playtest_Form.md - start (the first real action on the board), first pulse at the receiver,
  * completion, runs, red flashes (on the player's own modules; the rest apart), help - so the facilitator copies
- * numbers instead of timing by hand. Both files are rewritten whole after every event (kept in memory), so neither a
- * crash nor a CSV open in a spreadsheet loses anything.
+ * numbers instead of timing by hand. Both files are rewritten whole after every event (kept in memory): a CSV open in
+ * a spreadsheet is written again with the next event, and whatever is still unwritten when the session ends (new
+ * tester, quit) goes to a "_unsaved" copy.
  * Next tester: restart the game, or console command hue.PlaytestNewSession. Off in automated runs (tests, -HueSelfTest,
  * -HueShot) and with hue.PlaytestLog 0.
  */
@@ -76,14 +77,20 @@ protected:
 		int32 Runs = 0;
 		int32 Blocked = 0;
 		int32 OtherFlashes = 0;
+		/** The help panel when the board was first seen (one panel per pawn: it may have been hidden on an earlier
+		 *  board), the first time it was hidden on this board, and how often it was opened here. */
+		bool bHelpOpenWhenSeen = true;
 		double HelpHidden = -1.0;
-		int32 HelpReopened = 0;
+		int32 HelpOpened = 0;
 		int32 Placed = 0;
 		int32 Collected = 0;
 	};
 	FBoardStats& StatsFor(const FString& Level, const FString& Board);
-	/** Rewrites both files (with a byte-order mark, so a spreadsheet reads the boards' "·" as UTF-8). */
-	void WriteFiles();
+	/** Rewrites both files (with a byte-order mark, so a spreadsheet reads the boards' "·" as UTF-8). bFinal: the
+	 *  session ends - a file that still cannot be written goes to a "_unsaved" copy instead. */
+	void WriteFiles(bool bFinal = false);
+
+	virtual void Deinitialize() override;
 
 	TArray<FBoardStats> Stats;
 	TArray<FString> EventLines;
@@ -93,6 +100,10 @@ protected:
 	bool bEnabled = false;
 	/** A failed write (e.g. the file is open in a spreadsheet) is reported once; the next event retries. */
 	bool bWarnedWriteFailure = false;
+	/** The files on disk are behind (the last write failed). */
+	bool bDirty = false;
+	/** The help panel right now (the pawns start with it open; every level start opens it again). */
+	bool bHelpOpen = true;
 	/** Runs started this session, numbered for the event rows. */
 	int32 RunCount = 0;
 };

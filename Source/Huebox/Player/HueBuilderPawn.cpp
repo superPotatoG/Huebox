@@ -863,6 +863,11 @@ void AHueBuilderPawn::HandleCursorMove(const FInputActionValue& Value)
 
 void AHueBuilderPawn::HandleCursorMoveReleased(const FInputActionValue& /*Value*/)
 {
+	ResetHeldInput();
+}
+
+void AHueBuilderPawn::ResetHeldInput()
+{
 	HeldCursorDirection = FIntPoint::ZeroValue;
 	HeldCursorTime = 0.f;
 	NextCursorRepeat = 0.f;

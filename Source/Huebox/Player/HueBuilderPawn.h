@@ -59,6 +59,8 @@ public:
 	bool IsHelpVisible() const { return bShowHelp; }
 	/** The controller's pause menu is open. */
 	bool IsPauseMenuOpen() const;
+	/** Forgets a held cursor key (its release can be lost while a menu takes the input, or across a view switch). */
+	void ResetHeldInput();
 
 	// ---- Pure math (unit-tested) ------------------------------------------------------------------------------
 	/** Camera height above the board so that an AreaSize (cm, X by Y) rectangle fits a perspective view looking

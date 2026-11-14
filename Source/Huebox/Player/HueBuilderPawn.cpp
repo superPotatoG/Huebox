@@ -11,6 +11,7 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Game/ExhibitManager.h"
+#include "Game/HuePlaytestLog.h"
 #include "Game/HueStageCamera.h"
 #include "GameFramework/PlayerController.h"
 #include "Grid/HueBoard.h"
@@ -448,6 +449,7 @@ void AHueBuilderPawn::FocusBoard(AHueBoard* Board, bool bSnap)
 	if (bChanged)
 	{
 		UE_LOG(LogHuebox, Log, TEXT("%s: focused %s"), *GetNameSafe(this), *Board->GetBoardName());
+		UHuePlaytestLog::Note(this, EHuePlaytestEvent::BoardFocused, Board);
 	}
 }
 
@@ -999,6 +1001,10 @@ void AHueBuilderPawn::HandlePrevBoard()
 void AHueBuilderPawn::HandleToggleHelp()
 {
 	bShowHelp = !bShowHelp;
+	if (bShowHelp)
+	{
+		UHuePlaytestLog::Note(this, EHuePlaytestEvent::HelpOpened, FocusedBoard.Get());
+	}
 }
 
 void AHueBuilderPawn::HandlePauseMenu()

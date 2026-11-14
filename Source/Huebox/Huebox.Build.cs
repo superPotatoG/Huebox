@@ -22,6 +22,8 @@ public class Huebox : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		// Shadow puppets: flat leather pieces built at runtime from generated geometry (Rig/HueShadowPuppet).
 		PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
+		// The title screen shows the project version (UGeneralProjectSettings).
+		PrivateDependencyModuleNames.Add("EngineSettings");
 
 		// Sub-folders are include roots, e.g. #include "Core/HueTypes.h".
 		PublicIncludePaths.Add(ModuleDirectory);

@@ -208,10 +208,63 @@ void AHueboxPlayerController::HandleMenuClick()
 
 void AHueboxPlayerController::HandleMenuBack()
 {
-	// Esc / P closes the pause menu; the title screen has nowhere to go back to.
+	// Esc / P closes the pause menu and dismisses a card; the title screen has nowhere to go back to.
 	if (Menu == EHueMenu::Pause)
 	{
 		UHueAudioSubsystem::Play(this, EHueCue::UiBack);
+		CloseMenu();
+	}
+	else if (Menu == EHueMenu::Card)
+	{
+		UHueAudioSubsystem::Play(this, EHueCue::UiBack);
+		DismissCard();
+	}
+}
+
+FHueCard FHueCard::MakeCredits()
+{
+	FHueCard Credits;
+	Credits.Title = TEXT("Huebox · A Little Departure");
+	Credits.Body =
+		TEXT("Design, programming, puppets and sound: bowenhao\n\n")
+		TEXT("The shadow puppets, the carved tiles and the theatre are procedural geometry, and every sound is synthesised ")
+		TEXT("in code - no third-party art or audio.\n\n")
+		TEXT("Made with Unreal Engine 5.8. A course final project, 2026.\n\n")
+		TEXT("Thank you to everyone who playtested.");
+	Credits.Items.Add({ TEXT("Back"), TEXT("Close the credits."), EHueMenuAction::DismissCard });
+	Credits.Items.Add({ TEXT("Main menu"), TEXT("Go to the title screen."), EHueMenuAction::MainMenu });
+	return Credits;
+}
+
+void AHueboxPlayerController::ShowCard(const FHueCard& InCard)
+{
+	if (InCard.Items.Num() == 0)
+	{
+		return;
+	}
+	// A card opened from the title screen returns there; over a level it simply closes.
+	const bool bFromTitle = Menu == EHueMenu::Main || (Menu == EHueMenu::Card && bOnTitleScreen);
+	if (Menu == EHueMenu::Pause)
+	{
+		CloseMenu();
+	}
+	Card = InCard;
+	bOnTitleScreen = bFromTitle;
+	ShowMenu(EHueMenu::Card);
+}
+
+void AHueboxPlayerController::DismissCard()
+{
+	if (Menu != EHueMenu::Card)
+	{
+		return;
+	}
+	if (bOnTitleScreen)
+	{
+		ShowMenu(EHueMenu::Main);
+	}
+	else
+	{
 		CloseMenu();
 	}
 }
@@ -227,6 +280,7 @@ void AHueboxPlayerController::GetMenuItemsFor(EHueMenu InMenu, TArray<FHueMenuIt
 		OutItems.Add({ TEXT("Level 1 · The Prototype Table"), TEXT("Four short exercises: routing, push and pull, a stop, a colour key."), EHueMenuAction::OpenTutorial });
 		OutItems.Add({ TEXT("Level 2 · The Exhibition Box"), TEXT("A rehearsal, then the whole performance from one activation."), EHueMenuAction::OpenExhibit });
 		OutItems.Add({ TEXT("Sandbox"), TEXT("Free building in first person: every block, unlimited, any skin."), EHueMenuAction::OpenSandbox });
+		OutItems.Add({ TEXT("Credits"), TEXT("Who made it, and how."), EHueMenuAction::ShowCredits });
 		OutItems.Add({ TEXT("Quit"), TEXT("Close the game."), EHueMenuAction::Quit });
 		break;
 	case EHueMenu::Pause:
@@ -243,6 +297,11 @@ void AHueboxPlayerController::GetMenuItemsFor(EHueMenu InMenu, TArray<FHueMenuIt
 
 void AHueboxPlayerController::GetMenuItems(TArray<FHueMenuItem>& OutItems) const
 {
+	if (Menu == EHueMenu::Card)
+	{
+		OutItems = Card.Items;
+		return;
+	}
 	GetMenuItemsFor(Menu, OutItems);
 }
 
@@ -270,6 +329,7 @@ void AHueboxPlayerController::MoveMenuSelection(int32 Delta)
 
 void AHueboxPlayerController::OpenMainMenu()
 {
+	bOnTitleScreen = true;
 	ShowMenu(EHueMenu::Main);
 }
 
@@ -329,7 +389,8 @@ void AHueboxPlayerController::ActivateMenuItem(int32 Index)
 	}
 	MenuSelection = Index;
 	// Menu sounds outlive a level change (the clapper still sounds while the next level loads).
-	UHueAudioSubsystem::Play(this, Items[Index].Action == EHueMenuAction::Resume ? EHueCue::UiBack : EHueCue::UiConfirm);
+	const EHueMenuAction Action = Items[Index].Action;
+	UHueAudioSubsystem::Play(this, Action == EHueMenuAction::Resume || Action == EHueMenuAction::DismissCard ? EHueCue::UiBack : EHueCue::UiConfirm);
 
 	// Leaving the level: the next world starts unpaused and without a menu (the title screen opens its own).
 	auto Travel = [this](const FString& Map, const FString& Options)
@@ -370,6 +431,12 @@ void AHueboxPlayerController::ActivateMenuItem(int32 Index)
 		break;
 	case EHueMenuAction::OpenSandbox:
 		Travel(HueLevels::Sandbox, FString());
+		break;
+	case EHueMenuAction::DismissCard:
+		DismissCard();
+		break;
+	case EHueMenuAction::ShowCredits:
+		ShowCard(FHueCard::MakeCredits());
 		break;
 	case EHueMenuAction::Quit:
 		CloseMenu();

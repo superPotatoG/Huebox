@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "Game/ExhibitManager.h"
 #include "GameFramework/Pawn.h"
+#include "GeneralProjectSettings.h"
 #include "Grid/HueBoard.h"
 #include "Player/HueBuildToolComponent.h"
 #include "Player/HueBuilderPawn.h"
@@ -457,7 +458,7 @@ namespace HueHUD
 		{ TEXT("Mouse"),      TEXT("Look") },
 		{ TEXT("Left mouse"), TEXT("Collect pickup / collect block / place module") },
 		{ TEXT("Q / E"),      TEXT("Rotate target block or preview -90 / +90") },
-		{ TEXT("Z / X"),      TEXT("Delay -/+ 0.25 s, or the colour of a source / brick") },
+		{ TEXT("Z / X"),      TEXT("Delay -/+ 0.25 s (Shift: 1 s), or the colour of a source / brick") },
 		{ TEXT("Wheel, 1-8"), TEXT("Select hotbar slot") },
 		{ TEXT("G"),          TEXT("Drop one selected module") },
 		{ TEXT("K"),          TEXT("Next performer skin") },
@@ -474,7 +475,7 @@ namespace HueHUD
 		{ TEXT("Left mouse"),      TEXT("Place the selected module / collect the block") },
 		{ TEXT("Right mouse"),     TEXT("Collect the block back into the tray") },
 		{ TEXT("Q / E"),           TEXT("Rotate the block or the placement preview -90 / +90") },
-		{ TEXT("Z / X"),           TEXT("Delay of the delay block -/+ 0.25 s") },
+		{ TEXT("Z / X"),           TEXT("Delay of the delay block -/+ 0.25 s (Shift: 1 s)") },
 		{ TEXT("Wheel, 1-6"),      TEXT("Select tray slot") },
 		{ TEXT("Space"),           TEXT("Run this exercise (the view moves to the stage)") },
 		{ TEXT("R"),               TEXT("Stop and reset the attempt (layout kept)") },
@@ -564,9 +565,9 @@ void AHueboxHUD::DrawHUD()
 	const EHueRunState RunState = Manager ? Manager->GetState() : EHueRunState::Build;
 	bRunFinished = RunState == EHueRunState::Complete || RunState == EHueRunState::Ended;
 
-	// The title screen shows only its menu (and the stage behind it).
+	// The title screen shows only its menu or card (and the stage behind it).
 	const AHueboxPlayerController* MenuPC = Cast<AHueboxPlayerController>(GetOwningPlayerController());
-	if (MenuPC && MenuPC->GetMenu() == EHueMenu::Main)
+	if (MenuPC && MenuPC->IsMenuOpen() && (MenuPC->GetMenu() == EHueMenu::Main || MenuPC->IsOnTitleScreen()))
 	{
 		DrawMenu();
 		return;
@@ -899,6 +900,21 @@ void AHueboxHUD::DrawBoardPanel(const APawn* Pawn, AExhibitManager* Manager, EHu
 			else
 			{
 				HueHUD::AddWrapped(*this, Lines, TEXT("[ ] ") + Objective.Description, HueHUD::DimColor, ContentWidth, S);
+			}
+		}
+	}
+
+	// Last run's report: by how much it missed, in delay steps (kept while the player re-tunes) ---------------
+	if (Manager && State != EHueRunState::Running && State != EHueRunState::Paused)
+	{
+		const TArray<HueRunReport::FLine>& Report = Manager->GetRunReportFor(Board);
+		if (Report.Num() > 0)
+		{
+			HueHUD::AddLine(Lines, FString(), HueHUD::TextColor);
+			HueHUD::AddLine(Lines, FString::Printf(TEXT("Last run (ended at %.2f s):"), Manager->GetRunReportEndedAt()), HueHUD::AmberColor);
+			for (const HueRunReport::FLine& Line : Report)
+			{
+				HueHUD::AddWrapped(*this, Lines, Line.Text, Line.Kind == EHueFeedbackKind::Info ? HueHUD::InfoColor : HueHUD::WarnColor, ContentWidth, S);
 			}
 		}
 	}
@@ -1842,6 +1858,7 @@ void AHueboxHUD::DrawMenu()
 
 	const float S = UIScale;
 	const bool bTitle = PC->GetMenu() == EHueMenu::Main;
+	const bool bCard = PC->GetMenu() == EHueMenu::Card;
 	UFont* Font = HueHUD::HeadingFont();
 	const float ItemWidth = 420.f * S;
 	const float ItemHeight = 46.f * S;
@@ -1849,10 +1866,45 @@ void AHueboxHUD::DrawMenu()
 	const float ItemScale = 1.15f * S;
 
 	// Title screen: a column on the left over the stage, where the dancer performs on the right. Pause: centred over
-	// the frozen level, dimmed.
+	// the frozen level, dimmed. Card: a paper card in the middle, its text above its entries.
 	float Left = 0.f;
 	float Top = 0.f;
-	if (bTitle)
+	if (bCard)
+	{
+		const FHueCard& Card = PC->GetCard();
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+		const float CardWidth = FMath::Min(720.f * S, Canvas->ClipX - 40.f * S);
+		const float Inner = CardWidth - 64.f * S;
+		const float BodyScale = 1.15f * S;
+		const float TitleScale = 1.7f * S;
+
+		TArray<HueHUD::FLine> Body;
+		HueHUD::AddWrapped(*this, Body, Card.Body, HueHUD::TextColor, Inner, BodyScale);
+		const float LineHeight = HueHUD::Measure(*this, TEXT("Hg"), HueHUD::BodyFont(), BodyScale).Y + HueHUD::LineGap * S;
+		const FVector2f TitleSize = HueHUD::Measure(*this, Card.Title, Font, TitleScale);
+		const float BodyHeight = Body.Num() * LineHeight;
+		const float ItemsHeight = Card.Items.Num() * (ItemHeight + ItemGap);
+		const float CardHeight = 32.f * S + TitleSize.Y + 18.f * S + BodyHeight + 22.f * S + ItemsHeight + 64.f * S;
+		const float CardLeft = (Canvas->ClipX - CardWidth) * 0.5f;
+		const float CardTop = FMath::Max(12.f * S, (Canvas->ClipY - CardHeight) * 0.5f);
+		HueHUD::DrawCard(*this, CardLeft, CardTop, CardWidth, CardHeight, 0.97f);
+
+		const float TextLeft = CardLeft + 32.f * S;
+		float CursorY = CardTop + 32.f * S;
+		DrawText(Card.Title, HueHUD::AmberColor, TextLeft, CursorY, Font, TitleScale);
+		CursorY += TitleSize.Y + 18.f * S;
+		for (const HueHUD::FLine& Line : Body)
+		{
+			if (!Line.Text.IsEmpty())
+			{
+				DrawText(Line.Text, Line.Color, TextLeft, CursorY, HueHUD::BodyFont(), BodyScale);
+			}
+			CursorY += LineHeight;
+		}
+		Left = (Canvas->ClipX - ItemWidth) * 0.5f;
+		Top = CursorY + 22.f * S;
+	}
+	else if (bTitle)
 	{
 		Left = 80.f * S;
 		const FString Title = TEXT("HUEBOX");
@@ -1864,6 +1916,10 @@ void AHueboxHUD::DrawMenu()
 		HueHUD::DrawCard(*this, Left - 20.f * S, TitleTop - 14.f * S, ItemWidth + 40.f * S, ContentBottom - TitleTop + 14.f * S);
 		DrawText(Title, HueHUD::AmberColor, Left, TitleTop, Font, TitleScale);
 		DrawText(TEXT("A Little Departure"), HueHUD::TextColor, Left + 4.f * S, TitleTop + TitleSize.Y, Font, 1.2f * S);
+		// The build's version (Project Settings > Description), small in the card's top-right corner.
+		const FString Version = FString::Printf(TEXT("v%s"), *GetDefault<UGeneralProjectSettings>()->ProjectVersion);
+		const FVector2f VersionSize = HueHUD::Measure(*this, Version, HueHUD::BodyFont(), S);
+		DrawText(Version, HueHUD::DimColor, Left + ItemWidth + 8.f * S - VersionSize.X, TitleTop - 4.f * S, HueHUD::BodyFont(), S);
 		Top = TitleTop + TitleSize.Y + 70.f * S;
 	}
 	else
@@ -1922,6 +1978,8 @@ void AHueboxHUD::DrawMenu()
 	}
 	const TCHAR* Keys = bTitle
 		? TEXT("W / S or mouse: choose     Enter / Space / click: start")
+		: bCard
+		? TEXT("W / S or mouse: choose     Enter / Space / click: select     Esc: close")
 		: TEXT("W / S or mouse: choose     Enter / Space / click: select     Esc / P: resume");
 	DrawText(Keys, HueHUD::DimColor, Left, BelowItems + 24.f * S, HueHUD::BodyFont(), S);
 }

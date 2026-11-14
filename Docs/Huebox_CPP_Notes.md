@@ -17,10 +17,12 @@
 | RAII / 作用域守卫 | `TGuardValue` 防止回调重入；测试里用 RAII 结构体创建和销毁测试世界 | [PulseSubsystem.cpp:215](../Source/Huebox/Simulation/PulseSubsystem.cpp#L215)，[HueSimulationTests.cpp](../Source/Huebox/Tests/HueSimulationTests.cpp) |
 | 函数对象 | `TFunctionRef` 回调（`ForEachBlock`、`PredictMotion` 每步回调） | [ReactiveRig.h](../Source/Huebox/Rig/ReactiveRig.h) |
 | 委托 | 动态多播委托 `OnFeedback`、`OnInventoryChanged`、`OnStateChanged`（给 UMG/蓝图用） | `DECLARE_DYNAMIC_MULTICAST_DELEGATE_*` |
-| 子系统 | `UTickableWorldSubsystem`：生命周期与 UWorld 绑定的全局模拟器 | [PulseSubsystem.h](../Source/Huebox/Simulation/PulseSubsystem.h) |
+| 子系统 | `UTickableWorldSubsystem`：生命周期与 UWorld 绑定的全局模拟器；`UWorldSubsystem` 音效（每个世界预加载一次，`UPROPERTY` 的 `TMap` 持有声音资源）；`UGameInstanceSubsystem` 测试数据日志（跨关卡存活，整个游玩过程写一份 CSV） | [PulseSubsystem.h](../Source/Huebox/Simulation/PulseSubsystem.h)，[HueAudio.h](../Source/Huebox/Audio/HueAudio.h)，[HuePlaytestLog.h](../Source/Huebox/Game/HuePlaytestLog.h) |
+| 纯函数 | 运行报告 `HueRunReport::Build`：只吃普通数据（目标、颜色事件、运动轨迹），所以测试用预测的轨迹、游戏用实录的轨迹，走同一段代码 | [HueRunReport.h](../Source/Huebox/Game/HueRunReport.h) |
+| 控制台变量 | `TAutoConsoleVariable`：`hue.SfxVolume`（音量）、`hue.PlaytestLog`（测试日志开关） | [HueAudio.cpp](../Source/Huebox/Audio/HueAudio.cpp) |
 | 物理 | Chaos 刚体 + SixDOF 轴锁 + 加速度力 + 线性阻尼 + 运行时物理材质 | [ReactiveRig.cpp:162-168](../Source/Huebox/Rig/ReactiveRig.cpp#L162) |
 | 输入 | Enhanced Input：在 C++ 运行时 `NewObject` 创建 InputAction / MappingContext / Modifier | [HueInputConfig.cpp](../Source/Huebox/Player/HueInputConfig.cpp) |
-| 自动化测试 | `IMPLEMENT_SIMPLE_AUTOMATION_TEST`，共 22 个，覆盖规则、计时、重置、内存、教程可解性 | [HueSimulationTests.cpp](../Source/Huebox/Tests/HueSimulationTests.cpp) |
+| 自动化测试 | `IMPLEMENT_SIMPLE_AUTOMATION_TEST`，共 39 个（11-14），覆盖规则、计时、重置、内存、教程和 Level 2 两块棋盘的可解性与时间窗、运行报告的建议、菜单和关卡卡片、音效资源 | [HueSimulationTests.cpp](../Source/Huebox/Tests/HueSimulationTests.cpp) |
 
 ---
 

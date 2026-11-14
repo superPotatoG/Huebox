@@ -18,6 +18,7 @@
 #include "Audio/HueAudio.h"
 #include "Blocks/HueFixedBlocks.h"
 #include "Blocks/HueModuleBlocks.h"
+#include "Game/HuePlaytestLog.h"
 #include "Game/HueboxGameMode.h"
 #include "Game/HueTutorialBuilder.h"
 #include "Grid/HueBoard.h"
@@ -207,6 +208,28 @@ void AExhibitManager::TakeVisualCheckShot()
 			PC->TogglePauseMenu();
 		}
 	}
+	// -HueShotCard=intro|done|credits: the level's opening card, its completion card or the credits over the scene.
+	FString CardName;
+	if (FParse::Value(FCommandLine::Get(), TEXT("HueShotCard="), CardName))
+	{
+		AHueboxPlayerController* PC = Cast<AHueboxPlayerController>(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+		const AHueTutorialBuilder* Builder = AHueTutorialBuilder::FindInWorld(this);
+		FHueCard Card;
+		bool bHaveCard = false;
+		if (CardName.Equals(TEXT("credits"), ESearchCase::IgnoreCase))
+		{
+			Card = FHueCard::MakeCredits();
+			bHaveCard = true;
+		}
+		else if (Builder)
+		{
+			bHaveCard = CardName.Equals(TEXT("intro"), ESearchCase::IgnoreCase) ? Builder->MakeIntroCard(Card) : Builder->MakeCompletionCard(Card);
+		}
+		if (PC && bHaveCard)
+		{
+			PC->ShowCard(Card);
+		}
+	}
 
 	// The shot is written at the end of the next rendered frame; quit a moment later. Core ticker, not a world timer:
 	// those stop while the world is paused. The lambda captures nothing, so it can outlive this actor.
@@ -285,6 +308,17 @@ void AExhibitManager::Tick(float DeltaSeconds)
 		RunClockSeconds += Step;
 
 		Board->TickObjectives(Step);
+		RecordTraceSample();
+		if (!bFirstDeliveryNoted)
+		{
+			const AHueReceiverBlock* Receiver = Board->GetReceiver();
+			if (Receiver && Receiver->GetAppliedHistory().Num() > 0)
+			{
+				bFirstDeliveryNoted = true;
+				UHuePlaytestLog::Note(this, EHuePlaytestEvent::FirstDelivery, Board,
+					FString::Printf(TEXT("%s at %.2f s"), HueColor::Label(Receiver->GetAppliedHistory()[0].Color), Receiver->GetAppliedHistory()[0].TimeSeconds));
+			}
+		}
 		const AReactiveRig* Rig = Board->GetRig();
 		if (Board->AreObjectivesComplete())
 		{
@@ -537,8 +571,16 @@ bool AExhibitManager::StartRun(AHueBoard* Board)
 		Rig->SetMotionActive(true);
 	}
 
+	// A new attempt: the last report goes, the motion record starts at her start position.
+	RunReport.Reset();
+	RunReportBoard.Reset();
+	RunTrace.Reset();
+	RecordTraceSample();
+	bFirstDeliveryNoted = false;
+
 	SetState(EHueRunState::Running);
 	UHueAudioSubsystem::Play(this, EHueCue::RunStart);
+	UHuePlaytestLog::Note(this, EHuePlaytestEvent::RunStarted, Board);
 	PushFeedback(EHueFeedbackKind::Info, FString::Printf(TEXT("Run started: %s"), *Board->GetBoardName()), Board);
 	return true;
 }
@@ -629,6 +671,7 @@ void AExhibitManager::ResetAttemptInternal(bool bQuiet)
 	if (!bQuiet && bHadAttempt)
 	{
 		UHueAudioSubsystem::Play(this, EHueCue::RunReset);
+		UHuePlaytestLog::Note(this, EHuePlaytestEvent::RunReset, Board);
 		PushFeedback(EHueFeedbackKind::Info, TEXT("Reset - layout kept"), Board);
 	}
 }
@@ -667,9 +710,38 @@ void AExhibitManager::HandleRunComplete()
 		PushFeedback(EHueFeedbackKind::Success, FString::Printf(TEXT("%s complete!"), *Board->GetBoardName()), Board);
 	}
 
-	// The last board of the level gets the bigger flourish.
-	UHueAudioSubsystem::Play(this, AreAllBoardsCompleted() ? EHueCue::LevelComplete : EHueCue::BoardComplete);
+	// The last board of the level gets the bigger flourish, and - once the performance has played out - its card.
+	const bool bLevelDone = AreAllBoardsCompleted();
+	UHueAudioSubsystem::Play(this, bLevelDone ? EHueCue::LevelComplete : EHueCue::BoardComplete);
+	UHuePlaytestLog::Note(this, EHuePlaytestEvent::RunCompleted, Board, FString::Printf(TEXT("%.2f s"), FrozenRunTimeSeconds));
+	if (bLevelDone)
+	{
+		UHuePlaytestLog::Note(this, EHuePlaytestEvent::LevelCompleted);
+	}
+	if (bLevelDone && !bCompletionCardShown && !bSelfTestActive && !IsAutomatedRun())
+	{
+		bCompletionCardShown = true;
+		GetWorldTimerManager().SetTimer(CompletionCardTimer, this, &AExhibitManager::ShowCompletionCard, 3.5f, false);
+	}
 	UpdateHighlights();
+}
+
+void AExhibitManager::ShowCompletionCard()
+{
+	const AHueTutorialBuilder* Builder = AHueTutorialBuilder::FindInWorld(this);
+	AHueboxPlayerController* PC = Cast<AHueboxPlayerController>(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+	FHueCard Card;
+	if (Builder && PC && Builder->MakeCompletionCard(Card))
+	{
+		PC->ShowCard(Card);
+	}
+}
+
+bool AExhibitManager::IsAutomatedRun()
+{
+	FString ShotPath;
+	return GIsAutomationTesting || FParse::Param(FCommandLine::Get(), TEXT("HueSelfTest"))
+		|| FParse::Value(FCommandLine::Get(), TEXT("HueShot="), ShotPath);
 }
 
 bool AExhibitManager::AreAllBoardsCompleted() const
@@ -726,6 +798,7 @@ void AExhibitManager::HandleRunTimeout()
 			*EndReason, IsValid(Rig) ? *Rig->GetPerformerName().ToLower() : TEXT("carriage"),
 			FMath::RoundToInt(Fraction * 100.f)),
 		Board);
+	BuildRunReport(/*bCrashed*/ false);
 }
 
 void AExhibitManager::HandleRunFailed(const FString& Reason)
@@ -748,6 +821,81 @@ void AExhibitManager::HandleRunFailed(const FString& Reason)
 	}
 
 	PushFeedback(EHueFeedbackKind::Error, FString::Printf(TEXT("%s. Press R to reset."), *Reason), Board);
+	BuildRunReport(/*bCrashed*/ IsValid(Rig) && Rig->HasCrashed());
+}
+
+void AExhibitManager::RecordTraceSample()
+{
+	const AHueBoard* Board = ActiveBoard;
+	const AReactiveRig* Rig = IsValid(Board) ? Board->GetRig() : nullptr;
+	if (!IsValid(Rig))
+	{
+		return;
+	}
+	FHueTraceSample Sample;
+	Sample.TimeSeconds = static_cast<float>(GetRunTimeSeconds());
+	Sample.Fraction = Rig->GetCarriageFraction();
+	Sample.Speed = Rig->GetCarriageSpeed();
+	// A 20 s run at a high frame rate is a few thousand samples - plain floats, nothing to clean up.
+	RunTrace.Add(Sample);
+}
+
+void AExhibitManager::BuildRunReport(bool bCrashed)
+{
+	RunReport.Reset();
+	AHueBoard* Board = ActiveBoard;
+	RunReportBoard = Board;
+	RunReportEndedAt = static_cast<float>(FrozenRunTimeSeconds);
+	if (!IsValid(Board) || Board->GetObjectives().Num() == 0)
+	{
+		return;
+	}
+
+	HueRunReport::FInput In;
+	In.Objectives = Board->GetObjectives();
+	In.CurrentObjective = Board->GetCurrentObjectiveIndex();
+	if (const AHueReceiverBlock* Receiver = Board->GetReceiver())
+	{
+		In.History = Receiver->GetAppliedHistory();
+		In.Conflicts = Receiver->GetConflictCount();
+	}
+	In.Trace = RunTrace;
+	if (const AReactiveRig* Rig = Board->GetRig(); IsValid(Rig))
+	{
+		In.TrackLength = Rig->GetTrackLength();
+		In.BrakeDamping = Rig->BrakeDamping;
+		In.Performer = Rig->GetPerformerName().ToLower();
+	}
+	In.RunSeconds = RunReportEndedAt;
+	In.TimeLimitSeconds = Board->RunTimeLimitSeconds;
+	In.CrashSeconds = bCrashed ? RunReportEndedAt : -1.f;
+	RunReport = HueRunReport::Build(In);
+
+	for (const HueRunReport::FLine& Line : RunReport)
+	{
+		if (bSelfTestActive)
+		{
+			UE_LOG(LogHuebox, Display, TEXT("HueSelfTest:   report: %s"), *Line.Text);
+		}
+		else
+		{
+			UE_LOG(LogHuebox, Log, TEXT("[Report] %s"), *Line.Text);
+		}
+	}
+	// The first line also goes to the feedback list, so it is read right away in the watch view.
+	if (RunReport.Num() > 0 && !bSelfTestActive)
+	{
+		PushFeedback(RunReport[0].Kind, RunReport[0].Text, Board);
+	}
+	// Every failed attempt, with why and by how much, for the playtest notes.
+	UHuePlaytestLog::Note(this, EHuePlaytestEvent::RunFailed, Board, RunReport.Num() > 0
+		? FString::Printf(TEXT("%s | %s"), *EndReason, *RunReport[0].Text) : EndReason);
+}
+
+const TArray<HueRunReport::FLine>& AExhibitManager::GetRunReportFor(const AHueBoard* Board) const
+{
+	static const TArray<HueRunReport::FLine> None;
+	return (Board && RunReportBoard.Get() == Board) ? RunReport : None;
 }
 
 // ---- Feedback -------------------------------------------------------------------------------------------------

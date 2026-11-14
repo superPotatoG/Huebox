@@ -38,6 +38,8 @@
 #include "Blocks/PulseBlock.h"
 #include "Core/HueTypes.h"
 #include "Game/ExhibitManager.h"
+#include "Game/HuePlaytestLog.h"
+#include "Game/HueRunReport.h"
 #include "Game/HueStageCamera.h"
 #include "Game/HueTutorialBuilder.h"
 #include "Game/HueboxGameMode.h"
@@ -3335,8 +3337,34 @@ bool FHueboxMenuItemsTest::RunTest(const FString& Parameters)
 	};
 
 	const TArray<EHueMenuAction> Main = Actions(EHueMenu::Main);
-	TestTrue(TEXT("Title screen: both levels, the sandbox and quit, in that order"),
-		Main == TArray<EHueMenuAction>({ EHueMenuAction::OpenTutorial, EHueMenuAction::OpenExhibit, EHueMenuAction::OpenSandbox, EHueMenuAction::Quit }));
+	TestTrue(TEXT("Title screen: both levels, the sandbox, the credits and quit, in that order"),
+		Main == TArray<EHueMenuAction>({ EHueMenuAction::OpenTutorial, EHueMenuAction::OpenExhibit, EHueMenuAction::OpenSandbox,
+			EHueMenuAction::ShowCredits, EHueMenuAction::Quit }));
+	TestEqual(TEXT("A card's entries are its own, not a fixed list"), Actions(EHueMenu::Card).Num(), 0);
+
+	// The level flow: Level 1 ends by leading on to Level 2; Level 2 opens with the commission and ends with the credits;
+	// the sandbox never ends.
+	auto CardActions = [](const FHueCard& Card)
+	{
+		TArray<EHueMenuAction> Result;
+		for (const FHueMenuItem& Item : Card.Items)
+		{
+			Result.Add(Item.Action);
+		}
+		return Result;
+	};
+	FHueCard Card;
+	TestFalse(TEXT("The tutorial opens without a card (its boards brief each exercise)"), GetDefault<AHueTutorialBuilder>()->MakeIntroCard(Card));
+	TestTrue(TEXT("The tutorial ends with a card"), GetDefault<AHueTutorialBuilder>()->MakeCompletionCard(Card));
+	TestTrue(TEXT("Level 1's card leads on to Level 2 first"), CardActions(Card).Num() > 0 && CardActions(Card)[0] == EHueMenuAction::OpenExhibit);
+	TestTrue(TEXT("Level 2 opens with the commission"), GetDefault<AHueExhibitBuilder>()->MakeIntroCard(Card) && !Card.Body.IsEmpty());
+	TestTrue(TEXT("The commission names the rehearsal"), Card.Body.Contains(TEXT("rehearsal")));
+	TestTrue(TEXT("Level 2 ends with a card"), GetDefault<AHueExhibitBuilder>()->MakeCompletionCard(Card));
+	TestTrue(TEXT("Level 2's card offers the credits"), CardActions(Card).Contains(EHueMenuAction::ShowCredits));
+	TestFalse(TEXT("The sandbox has no end card"), GetDefault<AHueSandboxBuilder>()->MakeCompletionCard(Card));
+	const FHueCard Credits = FHueCard::MakeCredits();
+	TestTrue(TEXT("The credits close and lead to the title screen"),
+		CardActions(Credits).Contains(EHueMenuAction::DismissCard) && CardActions(Credits).Contains(EHueMenuAction::MainMenu));
 	const TArray<EHueMenuAction> Pause = Actions(EHueMenu::Pause);
 	TestTrue(TEXT("Pause menu: resume, restart, main menu, quit"),
 		Pause == TArray<EHueMenuAction>({ EHueMenuAction::Resume, EHueMenuAction::RestartLevel, EHueMenuAction::MainMenu, EHueMenuAction::Quit }));
@@ -3676,6 +3704,154 @@ bool FHueboxShadowPuppetTest::RunTest(const FString& Parameters)
 	Rig->ResetRig();
 	TestFalse(TEXT("Reset: back on her feet"), Dancer->HasFallen());
 	TestEqual(TEXT("Reset: facing her partner again"), Dancer->GetFacing(), -1.f);
+	return true;
+}
+
+// =============================================================================================================
+// Run report
+// =============================================================================================================
+
+namespace HueboxTests
+{
+	/** The report input of a run, its motion predicted like the game would record it (stops at completion or crash). */
+	HueRunReport::FInput MakeReportInput(const FTutorialFixture& Fixture, const TArray<FHueColorEvent>& History)
+	{
+		HueRunReport::FInput In;
+		AHueBoard* Board = Fixture.Board;
+		In.Objectives = Board->GetObjectives();
+		In.History = History;
+		In.TrackLength = Fixture.Rig->GetTrackLength();
+		In.BrakeDamping = Fixture.Rig->BrakeDamping;
+		In.TimeLimitSeconds = Board->RunTimeLimitSeconds;
+		Board->ResetObjectives();
+		float Elapsed = 0.f;
+		bool bOver = false;
+		// TFunctionRef callback, invoked synchronously inside PredictMotion.
+		Fixture.Rig->PredictMotion(History, Board->RunTimeLimitSeconds, 1.f / 120.f,
+			[&](const FHueRigSample& Sample, float StepSeconds)
+			{
+				if (bOver)
+				{
+					return;
+				}
+				Elapsed += StepSeconds;
+				FHueTraceSample Trace;
+				Trace.TimeSeconds = Elapsed;
+				Trace.Fraction = Sample.TrackFraction;
+				Trace.Speed = Sample.SpeedFraction * In.TrackLength;
+				In.Trace.Add(Trace);
+				if (Board->EvaluateObjectives(Sample, StepSeconds))
+				{
+					bOver = true;
+				}
+				else if (Sample.bCrashed)
+				{
+					In.CrashSeconds = Elapsed;
+					bOver = true;
+				}
+			});
+		In.CurrentObjective = Board->GetCurrentObjectiveIndex();
+		In.RunSeconds = Elapsed;
+		return In;
+	}
+
+	/** Runs Fixture with the delay at Cell set to Seconds and returns the report, joined into one line. */
+	FString ReportWithDelay(FAutomationTestBase& Test, UPulseSubsystem* Sim, const FTutorialFixture& Fixture, const FIntPoint& Cell, float Seconds)
+	{
+		AHueDelayBlock* Delay = Cast<AHueDelayBlock>(Fixture.Board->GetBlockAt(Cell));
+		if (!Test.TestNotNull(FString::Printf(TEXT("Delay at (%d,%d)"), Cell.X, Cell.Y), Delay))
+		{
+			return FString();
+		}
+		const float Baseline = Delay->GetDelaySeconds();
+		Delay->SetDelaySeconds(Seconds);
+		FLogicRun Run;
+		RunTutorialLogic(Test, Sim, Fixture, 1.0 / 30.0, Run);
+		Delay->SetDelaySeconds(Baseline);
+		TArray<FString> Texts;
+		for (const HueRunReport::FLine& Line : HueRunReport::Build(MakeReportInput(Fixture, Run.History)))
+		{
+			Texts.Add(Line.Text);
+		}
+		const FString Joined = FString::Join(Texts, TEXT(" | "));
+		Test.AddInfo(FString::Printf(TEXT("%s, delay (%d,%d) = %.2f s: %s"), *Fixture.Board->GetBoardName(), Cell.X, Cell.Y, Seconds, *Joined));
+		return Joined;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHueboxReportTimingAdviceTest, "Huebox.Report.TimingAdvice", HUEBOX_TEST_FLAGS)
+bool FHueboxReportTimingAdviceTest::RunTest(const FString& Parameters)
+{
+	using namespace HueboxTests;
+
+	TestEqual(TEXT("Shift: under half a step"), HueRunReport::DescribeShift(0.1f), FString(TEXT("less than one delay step")));
+	TestEqual(TEXT("Shift: one step"), HueRunReport::DescribeShift(-0.27f), FString(TEXT("about 0.25 s (1 delay step)")));
+	TestEqual(TEXT("Shift: two steps"), HueRunReport::DescribeShift(0.51f), FString(TEXT("about 0.50 s (2 delay steps)")));
+	TestEqual(TEXT("Playtest clock: mm:ss like the form"), UHuePlaytestLog::FormatClock(65.9), FString(TEXT("01:05")));
+
+	FHueTestWorld TestWorld;
+	UPulseSubsystem* Sim = TestWorld.GetSim();
+	UTEST_NOT_NULL(TEXT("Pulse subsystem"), Sim);
+	Sim->SetVisualsEnabled(false);
+
+	auto Expect = [this](const FString& Report, const TCHAR* What, std::initializer_list<const TCHAR*> Parts)
+	{
+		for (const TCHAR* Part : Parts)
+		{
+			TestTrue(FString::Printf(TEXT("%s: the report says \"%s\" (%s)"), What, Part, *Report), Report.Contains(Part));
+		}
+	};
+
+	// Exercise 4, the strike: baseline 2.50 s, window 2.25 - 2.75. Two steps off either way says so.
+	{
+		TArray<FHueBoardLayout> Layouts;
+		AHueTutorialBuilder::MakeDefaultTutorialLayouts(Layouts);
+		FTutorialFixture Fixture;
+		UTEST_TRUE(TEXT("Exercise 4 spawned"), SpawnTutorialBoard(*this, TestWorld, Layouts[3], Fixture));
+
+		// Only the turn: the push runs, no Y ever comes - she runs into the glass.
+		const FHueBlockSpec* Turn = Layouts[3].SolutionBlocks.FindByPredicate([](const FHueBlockSpec& Spec) { return Spec.Kind == EHueBlockKind::Turn; });
+		UTEST_NOT_NULL(TEXT("Exercise 4 turn"), Turn);
+		AHueTutorialBuilder::SpawnBlockFromSpec(Fixture.Board, *Turn, Fixture.Rig);
+		{
+			FLogicRun Run;
+			RunTutorialLogic(*this, Sim, Fixture, 1.0 / 30.0, Run);
+			TArray<FString> Texts;
+			for (const HueRunReport::FLine& Line : HueRunReport::Build(MakeReportInput(Fixture, Run.History)))
+			{
+				Texts.Add(Line.Text);
+			}
+			Expect(FString::Join(Texts, TEXT(" | ")), TEXT("Exercise 4 without the key"), { TEXT("ran into the glass"), TEXT("No Y reached her"), TEXT("R[R--] + G[-G-]") });
+		}
+
+		AHueTutorialBuilder::InstallSolution(Fixture.Board, Layouts[3]);
+		const FIntPoint DelayCell(4, 2);
+		Expect(ReportWithDelay(*this, Sim, Fixture, DelayCell, 2.0f), TEXT("Exercise 4, delay 2.00 s"), { TEXT("too early"), TEXT("2 delay steps") });
+		Expect(ReportWithDelay(*this, Sim, Fixture, DelayCell, 3.0f), TEXT("Exercise 4, delay 3.00 s"), { TEXT("too late"), TEXT("2 delay steps") });
+		Expect(ReportWithDelay(*this, Sim, Fixture, DelayCell, 2.5f), TEXT("Exercise 4, baseline"), { TEXT("Every objective done") });
+	}
+
+	TArray<FHueBoardLayout> Level2;
+	AHueTutorialBuilder::MakeLevel2Layouts(Level2);
+	UTEST_EQUAL(TEXT("Level 2 boards"), Level2.Num(), 2);
+
+	// The rehearsal, the pull back: one step too early and she turns before the far marker.
+	{
+		FTutorialFixture Fixture;
+		UTEST_TRUE(TEXT("Rehearsal spawned"), SpawnTutorialBoard(*this, TestWorld, Level2[0], Fixture));
+		AHueTutorialBuilder::InstallSolution(Fixture.Board, Level2[0]);
+		Expect(ReportWithDelay(*this, Sim, Fixture, FIntPoint(4, 2), 2.5f), TEXT("Rehearsal, pull back 2.50 s"),
+			{ TEXT("far marker"), TEXT("too early"), TEXT("1 delay step") });
+	}
+
+	// The exhibition box, the brake: baseline 5.50 s, window 5.25 - 5.75.
+	{
+		FTutorialFixture Fixture;
+		UTEST_TRUE(TEXT("Exhibition box spawned"), SpawnTutorialBoard(*this, TestWorld, Level2[1], Fixture));
+		AHueTutorialBuilder::InstallSolution(Fixture.Board, Level2[1]);
+		Expect(ReportWithDelay(*this, Sim, Fixture, FIntPoint(2, 4), 6.0f), TEXT("Box, brake 6.00 s"), { TEXT("spotlight"), TEXT("too late"), TEXT("2 delay steps") });
+		Expect(ReportWithDelay(*this, Sim, Fixture, FIntPoint(2, 4), 5.0f), TEXT("Box, brake 5.00 s"), { TEXT("spotlight"), TEXT("too early"), TEXT("2 delay steps") });
+	}
 	return true;
 }
 

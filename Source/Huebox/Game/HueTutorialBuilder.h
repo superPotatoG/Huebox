@@ -10,6 +10,7 @@ class AHueBoard;
 class AReactiveRig;
 class AHueModulePickup;
 class UTextRenderComponent;
+struct FHueCard;
 
 UENUM(BlueprintType)
 enum class EHueBlockKind : uint8
@@ -163,12 +164,21 @@ public:
 
 	static AHueTutorialBuilder* FindInWorld(const UObject* WorldContext);
 
+	/** The card the level opens with (Instruction mode), e.g. Level 2's commission. False: none (the tutorial). */
+	virtual bool MakeIntroCard(FHueCard& OutCard) const { return false; }
+	/** The card once every board of the level is complete: Level 1 leads on to Level 2. False: none. */
+	virtual bool MakeCompletionCard(FHueCard& OutCard) const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** The layouts this builder uses when none are set (subclasses: their level). */
 	virtual void MakeDefaultLayouts(TArray<FHueBoardLayout>& OutLayouts) const;
+
+	/** Shows MakeIntroCard's card to the local player (timer, a moment after the boards are built). */
+	void ShowIntroCard();
+	FTimerHandle IntroCardTimer;
 
 	void BuildAll();
 	AHueBoard* BuildBoard(const FHueBoardLayout& Layout, int32 Index);
@@ -200,6 +210,11 @@ class HUEBOX_API AHueExhibitBuilder : public AHueTutorialBuilder
 public:
 	AHueExhibitBuilder();
 
+	/** The commission: what the exhibition box must perform, and that a rehearsal comes first. */
+	virtual bool MakeIntroCard(FHueCard& OutCard) const override;
+	/** The finale: the commission is complete, credits. */
+	virtual bool MakeCompletionCard(FHueCard& OutCard) const override;
+
 protected:
 	virtual void MakeDefaultLayouts(TArray<FHueBoardLayout>& OutLayouts) const override;
 };
@@ -212,6 +227,9 @@ class HUEBOX_API AHueSandboxBuilder : public AHueTutorialBuilder
 
 public:
 	AHueSandboxBuilder();
+
+	/** Free building has no end. */
+	virtual bool MakeCompletionCard(FHueCard& OutCard) const override { return false; }
 
 protected:
 	virtual void MakeDefaultLayouts(TArray<FHueBoardLayout>& OutLayouts) const override;

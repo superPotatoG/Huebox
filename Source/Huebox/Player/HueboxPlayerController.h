@@ -14,7 +14,9 @@ enum class EHueMenu : uint8
 	/** Title screen (map Lvl_MainMenu): pick a level, the sandbox, or quit. */
 	Main,
 	/** Esc / P in a level: the world is paused underneath. */
-	Pause
+	Pause,
+	/** A card with a title, a text and its own entries: Level 2's commission, a level's end, the credits. */
+	Card
 };
 
 /** What choosing a menu entry does. */
@@ -27,7 +29,10 @@ enum class EHueMenuAction : uint8
 	Quit,
 	OpenTutorial,
 	OpenExhibit,
-	OpenSandbox
+	OpenSandbox,
+	/** Closes a card (back to the title screen's menu if it was opened from there). */
+	DismissCard,
+	ShowCredits
 };
 
 /** One menu entry (plain data; the HUD draws them, the controller runs them). */
@@ -37,6 +42,17 @@ struct FHueMenuItem
 	/** One line under the entries while it is selected. */
 	FString Hint;
 	EHueMenuAction Action = EHueMenuAction::Resume;
+};
+
+/** A card: a title, a text (paragraphs separated by blank lines) and the choices under it. */
+struct FHueCard
+{
+	FString Title;
+	FString Body;
+	TArray<FHueMenuItem> Items;
+
+	/** The credits (title screen and the end of Level 2). */
+	static FHueCard MakeCredits();
 };
 
 /**
@@ -60,9 +76,14 @@ public:
 	/** Pawn Esc / P: opens the pause menu (pauses the world), or closes it. */
 	void TogglePauseMenu();
 	void CloseMenu();
+	/** Shows Card over the level (the world keeps running; a card never pauses). Esc closes it like its dismiss entry. */
+	void ShowCard(const FHueCard& Card);
 
 	EHueMenu GetMenu() const { return Menu; }
 	bool IsMenuOpen() const { return Menu != EHueMenu::None; }
+	/** The title screen (Lvl_MainMenu): its menu or a card opened from it, with no level behind. */
+	bool IsOnTitleScreen() const { return bOnTitleScreen; }
+	const FHueCard& GetCard() const { return Card; }
 	/** Entries of the open menu (empty when none is open). */
 	void GetMenuItems(TArray<FHueMenuItem>& OutItems) const;
 	/** Entries of Menu: pure (unit-tested). */
@@ -96,6 +117,8 @@ protected:
 
 	/** Opens Menu: menu keys above the pawn's, cursor and UI input; the pause menu also pauses the world. */
 	void ShowMenu(EHueMenu NewMenu);
+	/** Closes the open card: back to the title screen's menu if it came from there, else no menu. */
+	void DismissCard();
 	void EnsureInputConfig();
 	void SetMenuContextActive(bool bActive);
 
@@ -106,4 +129,7 @@ protected:
 	EHueMenu Menu = EHueMenu::None;
 	int32 MenuSelection = 0;
 	bool bMenuContextActive = false;
+	bool bOnTitleScreen = false;
+	/** The open card (Menu == Card). */
+	FHueCard Card;
 };

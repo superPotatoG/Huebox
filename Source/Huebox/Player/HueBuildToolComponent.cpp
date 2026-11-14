@@ -8,6 +8,7 @@
 #include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
 #include "Game/ExhibitManager.h"
+#include "Game/HuePlaytestLog.h"
 #include "Game/HueboxGameMode.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
@@ -646,6 +647,7 @@ bool UHueBuildToolComponent::TryPlaceSelected()
 	}
 	SelectNextFilledSlotIfEmpty();
 	UHueAudioSubsystem::Play(this, EHueCue::Place);
+	UHuePlaytestLog::Note(this, EHuePlaytestEvent::Placed, Board, HueModule::DisplayName(Type));
 	return true;
 }
 
@@ -675,6 +677,7 @@ bool UHueBuildToolComponent::TryCollectBlock(APulseBlock* Block)
 	}
 
 	const FString Name = Block->GetDisplayName();
+	const AHueBoard* FromBoard = Block->GetBoard();
 
 	// The block is about to be destroyed: forget it instead of unhighlighting it.
 	if (HighlightedBlock.Get() == Block)
@@ -705,6 +708,7 @@ bool UHueBuildToolComponent::TryCollectBlock(APulseBlock* Block)
 
 	SelectIfNothingSelected(Type);
 	UHueAudioSubsystem::Play(this, EHueCue::Collect);
+	UHuePlaytestLog::Note(this, EHuePlaytestEvent::Collected, FromBoard, Name);
 	ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("Collected %s"), *Name));
 	return true;
 }

@@ -14,6 +14,7 @@
 
 #include "Audio/HueAudio.h"
 #include "Game/ExhibitManager.h"
+#include "Game/HuePlaytestLog.h"
 #include "Grid/HueBoard.h"
 #include "Player/HueBuildToolComponent.h"
 #include "Simulation/PulseSubsystem.h"
@@ -245,8 +246,9 @@ void APulseBlock::FlashBlocked(EHueDir Face)
 	FlashFace = Face;
 	bFlashing = true;
 	RefreshVisuals();
-	// A dull knock with every red flash (bursts thin out in the audio subsystem).
+	// A dull knock with every red flash (bursts thin out in the audio subsystem); the playtest log counts them.
 	UHueAudioSubsystem::Play(this, EHueCue::Blocked);
+	UHuePlaytestLog::Note(this, EHuePlaytestEvent::Blocked, GetBoard());
 
 	// Method-pointer timer: the delegate is bound to this UObject, so it can never fire into a dead actor, and
 	// EndPlay clears it explicitly. Re-flashing restarts the same handle.

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Core/HueTypes.h"
+#include "Game/HueRunReport.h"
 #include "ExhibitManager.generated.h"
 
 class AHueBoard;
@@ -29,6 +30,9 @@ public:
 	/** Finds the manager of the world (cached through the game mode, falls back to an actor search). */
 	static AExhibitManager* Get(const UObject* WorldContext);
 
+	/** A validation or capture run (-HueSelfTest, -HueShot=) or automation tests: no cards, nothing waits for a player. */
+	static bool IsAutomatedRun();
+
 	// ---- Boards ---------------------------------------------------------------------------------------------
 	void RegisterBoard(AHueBoard* Board);
 	const TArray<TObjectPtr<AHueBoard>>& GetBoards() const { return Boards; }
@@ -53,6 +57,17 @@ public:
 	double GetRunTimeSeconds() const;
 	/** Why the current attempt ended (Ended state only): time limit, ran into a board, ... Empty otherwise. */
 	const FString& GetEndReason() const { return EndReason; }
+
+	/**
+	 * The report of the last failed run on Board (HueRunReport: what went wrong at the objective it stopped at, in delay
+	 * steps). Kept through the reset so it is there while the player re-tunes; cleared by the next run. Empty for other
+	 * boards and after a completed run.
+	 */
+	const TArray<HueRunReport::FLine>& GetRunReportFor(const AHueBoard* Board) const;
+	/** Run time at which the reported run ended. */
+	float GetRunReportEndedAt() const { return RunReportEndedAt; }
+	/** The performer's recorded motion of the current / last run (one sample per frame). */
+	const TArray<FHueTraceSample>& GetRunTrace() const { return RunTrace; }
 
 	// ---- Feedback -------------------------------------------------------------------------------------------
 	void PushFeedback(EHueFeedbackKind Kind, const FString& Message, AHueBoard* Board = nullptr);
@@ -141,6 +156,26 @@ private:
 	void FinishSelfTest();
 	/** "board D(x,y)" key of a sweep case. */
 	FString SweepKey(const FSelfTestCase& Case) const;
+
+	/** The level builder's completion card, to the local player (timer after the last board completed). */
+	void ShowCompletionCard();
+	FTimerHandle CompletionCardTimer;
+	/** The completion card comes once per level visit, not on every replay. */
+	bool bCompletionCardShown = false;
+	/** The playtest log heard about this run's first colour at the receiver. */
+	bool bFirstDeliveryNoted = false;
+
+	/** Appends the performer's position / speed now to RunTrace. */
+	void RecordTraceSample();
+	/** Fills the run report of the attempt that just ended (bCrashed: she ran into a board at the end time). */
+	void BuildRunReport(bool bCrashed);
+
+	/** Performer motion of the current / last run (plain data). */
+	TArray<FHueTraceSample> RunTrace;
+	TArray<HueRunReport::FLine> RunReport;
+	/** Board the report is about. Weak: a report never keeps a board alive. */
+	TWeakObjectPtr<AHueBoard> RunReportBoard;
+	float RunReportEndedAt = 0.f;
 
 	/** Manager-side run clock (same 1/30 s clamp as the simulation); fallback when the simulation is not running. */
 	double RunClockSeconds = 0.0;

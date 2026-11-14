@@ -280,8 +280,8 @@ void AHueDelayBlock::GetPorts(TArray<FHuePort>& OutPorts) const
 
 FString AHueDelayBlock::GetRuleText() const
 {
-	return FString::Printf(TEXT("Holds one pulse for %.2f s, then releases it travelling %s with the same colour. Rejects pulses while holding. Z/X: -/+ %.2f s."),
-		DelaySeconds, HueDir::ToString(Facing), DelayStep);
+	return FString::Printf(TEXT("Holds one pulse for %.2f s, then releases it travelling %s with the same colour. Rejects pulses while holding. Z/X: -/+ %.2f s (Shift: %.0f s), up to %.0f s."),
+		DelaySeconds, HueDir::ToString(Facing), DelayStep, DelayStep * CoarseSteps, MaxDelay);
 }
 
 FString AHueDelayBlock::GetStateText() const

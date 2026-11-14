@@ -21,10 +21,12 @@
 #include "Blocks/HueModuleBlocks.h"
 #include "Blocks/PulseBlock.h"
 #include "Game/ExhibitManager.h"
+#include "Game/HuePlaytestLog.h"
 #include "Game/HueboxGameMode.h"
 #include "Grid/HueBoard.h"
 #include "Player/HueInventoryComponent.h"
 #include "Player/HueModulePickup.h"
+#include "Player/HueboxPlayerController.h"
 #include "Rig/ReactiveRig.h"
 
 namespace HueTutorialPrivate
@@ -693,6 +695,30 @@ void AHueTutorialBuilder::MakeDefaultLayouts(TArray<FHueBoardLayout>& OutLayouts
 	MakeDefaultTutorialLayouts(OutLayouts);
 }
 
+bool AHueTutorialBuilder::MakeCompletionCard(FHueCard& OutCard) const
+{
+	OutCard = FHueCard();
+	OutCard.Title = TEXT("Level 1 complete");
+	OutCard.Body =
+		TEXT("The prototype table works: you routed a signal, pushed and pulled the dancer, stopped her in the light and ")
+		TEXT("opened a colour lock with its key.\n\n")
+		TEXT("The theatre has seen it - and has a commission for you.");
+	OutCard.Items.Add({ TEXT("Continue to Level 2"), TEXT("The exhibition box: the whole performance from one activation."), EHueMenuAction::OpenExhibit });
+	OutCard.Items.Add({ TEXT("Stay at the table"), TEXT("Back to the exercises."), EHueMenuAction::DismissCard });
+	OutCard.Items.Add({ TEXT("Main menu"), TEXT("Go to the title screen."), EHueMenuAction::MainMenu });
+	return true;
+}
+
+void AHueTutorialBuilder::ShowIntroCard()
+{
+	FHueCard Card;
+	AHueboxPlayerController* PC = Cast<AHueboxPlayerController>(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+	if (PC && !PC->IsMenuOpen() && MakeIntroCard(Card))
+	{
+		PC->ShowCard(Card);
+	}
+}
+
 // ---- Level 2 / sandbox builders -------------------------------------------------------------------------------
 
 AHueExhibitBuilder::AHueExhibitBuilder()
@@ -703,6 +729,35 @@ AHueExhibitBuilder::AHueExhibitBuilder()
 void AHueExhibitBuilder::MakeDefaultLayouts(TArray<FHueBoardLayout>& OutLayouts) const
 {
 	MakeLevel2Layouts(OutLayouts);
+}
+
+bool AHueExhibitBuilder::MakeIntroCard(FHueCard& OutCard) const
+{
+	OutCard = FHueCard();
+	OutCard.Title = TEXT("A commission");
+	OutCard.Body =
+		TEXT("The shadow theatre wants an exhibition box: one apparatus that performs a whole scene from a single ")
+		TEXT("activation, with no hand on it once it runs.\n\n")
+		TEXT("The scene: the dancer leaves her partner, breaks the yellow glass, runs past the far marker, is pulled back ")
+		TEXT("and comes to rest in the central spotlight.\n\n")
+		TEXT("First a rehearsal on a smaller box - the same stage and the same rhythm, without the brake. Then the ")
+		TEXT("exhibition box itself (Tab).");
+	OutCard.Items.Add({ TEXT("Begin the rehearsal"), TEXT("To the rehearsal box."), EHueMenuAction::DismissCard });
+	return true;
+}
+
+bool AHueExhibitBuilder::MakeCompletionCard(FHueCard& OutCard) const
+{
+	OutCard = FHueCard();
+	OutCard.Title = TEXT("The exhibition box performs");
+	OutCard.Body =
+		TEXT("From one activation the dancer leaves her partner, breaks the yellow glass, runs past the far marker, is ")
+		TEXT("pulled back and stops in the spotlight. The commission is complete.\n\n")
+		TEXT("Thank you for playing Huebox.");
+	OutCard.Items.Add({ TEXT("Credits"), TEXT("Who made it, and how."), EHueMenuAction::ShowCredits });
+	OutCard.Items.Add({ TEXT("Stay here"), TEXT("Back to the box - replay it, or try another route."), EHueMenuAction::DismissCard });
+	OutCard.Items.Add({ TEXT("Main menu"), TEXT("Go to the title screen."), EHueMenuAction::MainMenu });
+	return true;
 }
 
 AHueSandboxBuilder::AHueSandboxBuilder()
@@ -899,6 +954,14 @@ void AHueTutorialBuilder::BeginPlay()
 	// Environment first: the floor probe must not see our own boards.
 	SpawnEnvironmentIfMissing();
 	BuildAll();
+
+	UHuePlaytestLog::Note(this, EHuePlaytestEvent::LevelStarted, nullptr, FString::Printf(TEXT("%d board(s)"), Layouts.Num()));
+
+	// The level's opening card, a moment after the build view has framed the first board (never in automated runs).
+	if (AHueboxGameMode::GetPlayMode(this) == EHuePlayMode::Instruction && !AExhibitManager::IsAutomatedRun())
+	{
+		GetWorldTimerManager().SetTimer(IntroCardTimer, this, &AHueTutorialBuilder::ShowIntroCard, 0.75f, false);
+	}
 }
 
 void AHueTutorialBuilder::EndPlay(const EEndPlayReason::Type EndPlayReason)

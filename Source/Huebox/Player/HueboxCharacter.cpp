@@ -11,6 +11,7 @@
 #include "Core/HueboxSettings.h"
 #include "EngineUtils.h"
 #include "Game/ExhibitManager.h"
+#include "Game/HuePlaytestLog.h"
 #include "Game/HueboxGameMode.h"
 #include "Rig/HuePerformerSkin.h"
 #include "Rig/ReactiveRig.h"
@@ -488,6 +489,11 @@ void AHueboxCharacter::HandleReset()
 void AHueboxCharacter::HandleToggleHelp()
 {
 	bShowHelp = !bShowHelp;
+	if (bShowHelp)
+	{
+		const AExhibitManager* Manager = AExhibitManager::Get(this);
+		UHuePlaytestLog::Note(this, EHuePlaytestEvent::HelpOpened, Manager ? Manager->FindBoardNear(GetActorLocation()) : nullptr);
+	}
 }
 
 void AHueboxCharacter::HandlePauseMenu()

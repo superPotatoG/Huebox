@@ -701,17 +701,23 @@ void AHueBoard::TickObjectives(float DeltaSeconds)
 
 bool AHueBoard::EvaluateObjectives(const FHueRigSample& Sample, float DeltaSeconds)
 {
-	if (Objectives.Num() == 0)
+	return StepObjectives(Objectives, Sample, DeltaSeconds, CurrentObjective, HoldTimer);
+}
+
+bool AHueBoard::StepObjectives(const TArray<FHueObjective>& InObjectives, const FHueRigSample& Sample, float DeltaSeconds,
+	int32& InOutCurrent, float& InOutHoldTimer)
+{
+	if (InObjectives.Num() == 0)
 	{
 		return false;
 	}
-	if (CurrentObjective >= Objectives.Num())
+	if (InOutCurrent >= InObjectives.Num())
 	{
 		return true;
 	}
 
 	// Ordered objectives: only the current one is evaluated, so at most one completes per call.
-	const FHueObjective& Objective = Objectives[CurrentObjective];
+	const FHueObjective& Objective = InObjectives[InOutCurrent];
 	const float Dt = FMath::Max(DeltaSeconds, 0.f);
 	bool bDone = false;
 
@@ -736,13 +742,13 @@ bool AHueBoard::EvaluateObjectives(const FHueRigSample& Sample, float DeltaSecon
 		const bool bSlowEnough = FMath::Abs(Sample.SpeedFraction) <= Objective.MaxSpeedFraction;
 		if (bInZone && bSlowEnough)
 		{
-			HoldTimer += Dt;
+			InOutHoldTimer += Dt;
 			// Small tolerance: 120 steps of 1/120 s must count as one full second.
-			bDone = HoldTimer + KINDA_SMALL_NUMBER >= Objective.HoldSeconds;
+			bDone = InOutHoldTimer + KINDA_SMALL_NUMBER >= Objective.HoldSeconds;
 		}
 		else
 		{
-			HoldTimer = 0.f; // leaving the zone or moving too fast restarts the hold
+			InOutHoldTimer = 0.f; // leaving the zone or moving too fast restarts the hold
 		}
 		break;
 	}
@@ -760,10 +766,10 @@ bool AHueBoard::EvaluateObjectives(const FHueRigSample& Sample, float DeltaSecon
 
 	if (bDone)
 	{
-		++CurrentObjective;
-		HoldTimer = 0.f;
+		++InOutCurrent;
+		InOutHoldTimer = 0.f;
 	}
-	return AreObjectivesComplete();
+	return InOutCurrent >= InObjectives.Num();
 }
 
 // ---- Presentation -------------------------------------------------------------------------------------------

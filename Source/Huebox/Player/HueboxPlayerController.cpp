@@ -95,6 +95,11 @@ void AHueboxPlayerController::OnPossess(APawn* InPawn)
 	{
 		ApplyInputModeForPawn(InPawn);
 	}
+	else
+	{
+		// Possessed while a menu or card is open (e.g. a card shown during the level's start): no input until it closes.
+		SetPawnInputBlocked(true);
+	}
 }
 
 void AHueboxPlayerController::ApplyInputModeForPawn(const APawn* InPawn)
@@ -187,11 +192,18 @@ void AHueboxPlayerController::HandleMenuDown()
 
 void AHueboxPlayerController::HandleMenuConfirm()
 {
-	ActivateMenuItem(MenuSelection);
+	if (IsMenuInputSettled())
+	{
+		ActivateMenuItem(MenuSelection);
+	}
 }
 
 void AHueboxPlayerController::HandleMenuClick()
 {
+	if (!IsMenuInputSettled())
+	{
+		return;
+	}
 	// Only a click on an entry counts (the HUD knows where it drew them).
 	float MouseX = 0.f;
 	float MouseY = 0.f;
@@ -352,7 +364,11 @@ void AHueboxPlayerController::ShowMenu(EHueMenu NewMenu)
 	EnsureInputConfig();
 	Menu = NewMenu;
 	MenuSelection = 0;
+	MenuOpenedRealTime = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
 	SetMenuContextActive(true);
+	// The menu context only consumes the keys it maps; the pawn's own keys (R, Tab, Q/E, Z/X, ...) would still act on
+	// the level behind a card (a card does not pause the world). So the pawn gets no input while a menu is open.
+	SetPawnInputBlocked(true);
 
 	// The menu is clicked with the OS cursor, also over the first-person view (which hides it otherwise).
 	ApplyCursorInputMode();
@@ -372,11 +388,37 @@ void AHueboxPlayerController::CloseMenu()
 	const bool bWasPause = Menu == EHueMenu::Pause;
 	Menu = EHueMenu::None;
 	SetMenuContextActive(false);
+	SetPawnInputBlocked(false);
 	if (bWasPause)
 	{
 		UGameplayStatics::SetGamePaused(this, false);
 	}
 	ApplyInputModeForPawn(GetPawn());
+}
+
+void AHueboxPlayerController::SetPawnInputBlocked(bool bBlocked)
+{
+	// APawn::DisableInput with its own controller takes the pawn's input component off this controller's input stack.
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		if (bBlocked)
+		{
+			ControlledPawn->DisableInput(this);
+		}
+		else
+		{
+			ControlledPawn->EnableInput(this);
+		}
+	}
+}
+
+bool AHueboxPlayerController::IsMenuInputSettled() const
+{
+	// A card opens on its own (the end of a level): a Space or click meant for the game right then must not pick an
+	// entry ("Continue to Level 2" travels away). Keys and clicks count from a moment after it appeared.
+	constexpr double SettleSeconds = 0.4;
+	const UWorld* World = GetWorld();
+	return Menu != EHueMenu::Card || !World || World->GetRealTimeSeconds() - MenuOpenedRealTime >= SettleSeconds;
 }
 
 void AHueboxPlayerController::ActivateMenuItem(int32 Index)

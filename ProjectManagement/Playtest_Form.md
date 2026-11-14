@@ -5,7 +5,8 @@
 
 ## 测试前（2 分钟）
 - [ ] 打包版本（从主菜单启动）或编辑器 PIE 已就绪（PIE 打开 `Lvl_MainMenu`），所有练习都已重置
-- [ ] 准备计时器（手机秒表）
+- [ ] **每位测试者都重新启动游戏**（或在控制台输入 `hue.PlaytestNewSession`）：游戏会自动在 `Saved/Playtest/` 下写两份 CSV（打包的 Shipping 版本在 `%LOCALAPPDATA%\Huebox\Saved\Playtest\`，启动时日志里有完整路径）。`_summary.csv` 每块棋盘一行，对应下面表格：start = 第一次放 / 收 / 运行，first_pulse_at_receiver，completed，runs，red_flashes_own_modules = 自己放的模块端口或方向错（方块闪红），help = 开局就打开的帮助什么时候被隐藏、之后又打开几次。`_events.csv` 是逐条记录（失败的那一行带运行报告）。表格测试时可以开着看，不会丢数据
+- [ ] 准备计时器（手机秒表），只用来记 CSV 没有的东西（比如卡住多久没说话）
 - [ ] 只对测试者说这一段：
   > “这是一个用光脉冲让小舞者表演的解谜游戏。请边玩边把想法说出来。我不会给提示，卡住了也没关系，那正是我想看的。”
 

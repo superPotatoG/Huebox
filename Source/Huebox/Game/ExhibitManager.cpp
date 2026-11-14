@@ -311,12 +311,15 @@ void AExhibitManager::Tick(float DeltaSeconds)
 		RecordTraceSample();
 		if (!bFirstDeliveryNoted)
 		{
+			// A conflict counts: both pulses did reach the receiver (exercise 2's first run is built that way).
 			const AHueReceiverBlock* Receiver = Board->GetReceiver();
-			if (Receiver && Receiver->GetAppliedHistory().Num() > 0)
+			if (Receiver && (Receiver->GetAppliedHistory().Num() > 0 || Receiver->GetConflicts().Num() > 0))
 			{
 				bFirstDeliveryNoted = true;
-				UHuePlaytestLog::Note(this, EHuePlaytestEvent::FirstDelivery, Board,
-					FString::Printf(TEXT("%s at %.2f s"), HueColor::Label(Receiver->GetAppliedHistory()[0].Color), Receiver->GetAppliedHistory()[0].TimeSeconds));
+				const bool bApplied = Receiver->GetAppliedHistory().Num() > 0;
+				UHuePlaytestLog::Note(this, EHuePlaytestEvent::FirstDelivery, Board, bApplied
+					? FString::Printf(TEXT("%s at %.2f s"), HueColor::Label(Receiver->GetAppliedHistory()[0].Color), Receiver->GetAppliedHistory()[0].TimeSeconds)
+					: FString::Printf(TEXT("conflict at %.2f s"), Receiver->GetConflicts()[0].TimeSeconds));
 			}
 		}
 		const AReactiveRig* Rig = Board->GetRig();
@@ -702,6 +705,9 @@ void AExhibitManager::HandleRunComplete()
 		PulseSim->StopAndClear();
 	}
 
+	// Boards stay completed for the whole visit (replays included): the level is done only at the moment its last
+	// incomplete board completes - not on every replay afterwards.
+	const bool bLevelWasDone = AreAllBoardsCompleted();
 	if (IsValid(Board))
 	{
 		// The carriage is NOT frozen: the apparatus finishes its own performance (GDD 4 "the completed apparatus
@@ -710,8 +716,8 @@ void AExhibitManager::HandleRunComplete()
 		PushFeedback(EHueFeedbackKind::Success, FString::Printf(TEXT("%s complete!"), *Board->GetBoardName()), Board);
 	}
 
-	// The last board of the level gets the bigger flourish, and - once the performance has played out - its card.
-	const bool bLevelDone = AreAllBoardsCompleted();
+	// That moment gets the bigger flourish, and - once the performance has played out - the level's card.
+	const bool bLevelDone = !bLevelWasDone && AreAllBoardsCompleted();
 	UHueAudioSubsystem::Play(this, bLevelDone ? EHueCue::LevelComplete : EHueCue::BoardComplete);
 	UHuePlaytestLog::Note(this, EHuePlaytestEvent::RunCompleted, Board, FString::Printf(TEXT("%.2f s"), FrozenRunTimeSeconds));
 	if (bLevelDone)
@@ -739,9 +745,13 @@ void AExhibitManager::ShowCompletionCard()
 
 bool AExhibitManager::IsAutomatedRun()
 {
-	FString ShotPath;
-	return GIsAutomationTesting || FParse::Param(FCommandLine::Get(), TEXT("HueSelfTest"))
-		|| FParse::Value(FCommandLine::Get(), TEXT("HueShot="), ShotPath);
+	// The command line is fixed for the process: parse it once (this is asked for every sound played).
+	static const bool bAutomatedCommandLine = []()
+	{
+		FString ShotPath;
+		return FParse::Param(FCommandLine::Get(), TEXT("HueSelfTest")) || FParse::Value(FCommandLine::Get(), TEXT("HueShot="), ShotPath);
+	}();
+	return GIsAutomationTesting || bAutomatedCommandLine;
 }
 
 bool AExhibitManager::AreAllBoardsCompleted() const
@@ -810,6 +820,33 @@ void AExhibitManager::HandleRunFailed(const FString& Reason)
 	EndReason = Reason;
 	SetState(EHueRunState::Ended);
 
+	// Key colours still on their way (travelling, or held in a delay) are cleared with the run: the report needs to know
+	// that they existed - a key that would have come too late is not a missing key.
+	PendingKeysAtEnd.Reset();
+	if (UPulseSubsystem* PulseSim = Sim.Get())
+	{
+		TArray<FHuePulseSnapshot> Snapshots;
+		PulseSim->GetPulseSnapshots(Snapshots);
+		for (const FHuePulseSnapshot& Snapshot : Snapshots)
+		{
+			if (!HueColor::DrivesRig(Snapshot.Color))
+			{
+				PendingKeysAtEnd.AddUnique(Snapshot.Color);
+			}
+		}
+	}
+	if (IsValid(Board))
+	{
+		Board->ForEachBlock([this](APulseBlock& Block)
+		{
+			const AHueDelayBlock* Delay = Cast<AHueDelayBlock>(&Block);
+			if (Delay && Delay->IsHolding() && !HueColor::DrivesRig(Delay->GetHeldColor()))
+			{
+				PendingKeysAtEnd.AddUnique(Delay->GetHeldColor());
+			}
+		});
+	}
+
 	if (UPulseSubsystem* PulseSim = Sim.Get())
 	{
 		PulseSim->StopAndClear();
@@ -857,19 +894,23 @@ void AExhibitManager::BuildRunReport(bool bCrashed)
 	if (const AHueReceiverBlock* Receiver = Board->GetReceiver())
 	{
 		In.History = Receiver->GetAppliedHistory();
-		In.Conflicts = Receiver->GetConflictCount();
+		In.Conflicts = Receiver->GetConflicts();
 	}
 	In.Trace = RunTrace;
-	if (const AReactiveRig* Rig = Board->GetRig(); IsValid(Rig))
+	In.RunSeconds = RunReportEndedAt;
+	In.TimeLimitSeconds = Board->RunTimeLimitSeconds;
+	In.CrashSeconds = bCrashed ? RunReportEndedAt : -1.f;
+	In.PendingKeys = bCrashed ? PendingKeysAtEnd : TArray<EHueColor>();
+	const AReactiveRig* Rig = Board->GetRig();
+	if (IsValid(Rig))
 	{
 		In.TrackLength = Rig->GetTrackLength();
 		In.BrakeDamping = Rig->BrakeDamping;
 		In.Performer = Rig->GetPerformerName().ToLower();
+		// What-if runs on this rig's model; used synchronously by Build below, while the rig is alive.
+		In.Predict = HueRunReport::MakePredictor(*Rig, In.Objectives, Board->RunTimeLimitSeconds);
 	}
-	In.RunSeconds = RunReportEndedAt;
-	In.TimeLimitSeconds = Board->RunTimeLimitSeconds;
-	In.CrashSeconds = bCrashed ? RunReportEndedAt : -1.f;
-	RunReport = HueRunReport::Build(In);
+	RunReport = HueRunReport::Build(In).Lines;
 
 	for (const HueRunReport::FLine& Line : RunReport)
 	{
@@ -882,10 +923,13 @@ void AExhibitManager::BuildRunReport(bool bCrashed)
 			UE_LOG(LogHuebox, Log, TEXT("[Report] %s"), *Line.Text);
 		}
 	}
-	// The first line also goes to the feedback list, so it is read right away in the watch view.
-	if (RunReport.Num() > 0 && !bSelfTestActive)
+	// What happened and what to change also go to the feedback list, so they are read right away in the watch view.
+	if (!bSelfTestActive)
 	{
-		PushFeedback(RunReport[0].Kind, RunReport[0].Text, Board);
+		for (int32 Index = 0; Index < RunReport.Num() && Index < 2; ++Index)
+		{
+			PushFeedback(RunReport[Index].Kind, RunReport[Index].Text, Board);
+		}
 	}
 	// Every failed attempt, with why and by how much, for the playtest notes.
 	UHuePlaytestLog::Note(this, EHuePlaytestEvent::RunFailed, Board, RunReport.Num() > 0

@@ -510,6 +510,7 @@ namespace HueboxTests
 		TArray<FHueColorEvent> History;
 		TArray<FHueFeedback> Feedback;
 		int32 ConflictCount = 0;
+		TArray<FHueColorConflict> Conflicts;
 	};
 
 	struct FObjectiveRun
@@ -657,6 +658,7 @@ namespace HueboxTests
 		Out.History = Fixture.Receiver->GetAppliedHistory();
 		Out.Feedback = Sim->GetRunFeedbackLog();
 		Out.ConflictCount = Fixture.Receiver->GetConflictCount();
+		Out.Conflicts = Fixture.Receiver->GetConflicts();
 		Sim->StopAndClear();
 		return true;
 	}
@@ -3713,13 +3715,16 @@ bool FHueboxShadowPuppetTest::RunTest(const FString& Parameters)
 
 namespace HueboxTests
 {
-	/** The report input of a run, its motion predicted like the game would record it (stops at completion or crash). */
-	HueRunReport::FInput MakeReportInput(const FTutorialFixture& Fixture, const TArray<FHueColorEvent>& History)
+	/**
+	 * The report input of a logic run, handed over as the game does it: the motion predicted until the objectives are
+	 * done or she runs into a board, the history cut at that crash (the game clears the run there), the key colours
+	 * that were still on their way, the conflicts, and what-if runs on the fixture's rig.
+	 */
+	HueRunReport::FInput MakeReportInput(const FTutorialFixture& Fixture, const FLogicRun& Run)
 	{
 		HueRunReport::FInput In;
 		AHueBoard* Board = Fixture.Board;
 		In.Objectives = Board->GetObjectives();
-		In.History = History;
 		In.TrackLength = Fixture.Rig->GetTrackLength();
 		In.BrakeDamping = Fixture.Rig->BrakeDamping;
 		In.TimeLimitSeconds = Board->RunTimeLimitSeconds;
@@ -3727,7 +3732,7 @@ namespace HueboxTests
 		float Elapsed = 0.f;
 		bool bOver = false;
 		// TFunctionRef callback, invoked synchronously inside PredictMotion.
-		Fixture.Rig->PredictMotion(History, Board->RunTimeLimitSeconds, 1.f / 120.f,
+		Fixture.Rig->PredictMotion(Run.History, Board->RunTimeLimitSeconds, 1.f / 120.f,
 			[&](const FHueRigSample& Sample, float StepSeconds)
 			{
 				if (bOver)
@@ -3752,30 +3757,77 @@ namespace HueboxTests
 			});
 		In.CurrentObjective = Board->GetCurrentObjectiveIndex();
 		In.RunSeconds = Elapsed;
+		for (const FHueColorEvent& Event : Run.History)
+		{
+			if (In.CrashSeconds < 0.f || Event.TimeSeconds <= In.CrashSeconds)
+			{
+				In.History.Add(Event);
+			}
+			else if (!HueColor::DrivesRig(Event.Color))
+			{
+				In.PendingKeys.AddUnique(Event.Color);
+			}
+		}
+		for (const FHueColorConflict& Conflict : Run.Conflicts)
+		{
+			if (In.CrashSeconds < 0.f || Conflict.TimeSeconds <= In.CrashSeconds)
+			{
+				In.Conflicts.Add(Conflict);
+			}
+		}
+		In.Predict = HueRunReport::MakePredictor(*Fixture.Rig, In.Objectives, In.TimeLimitSeconds);
 		return In;
 	}
 
-	/** Runs Fixture with the delay at Cell set to Seconds and returns the report, joined into one line. */
-	FString ReportWithDelay(FAutomationTestBase& Test, UPulseSubsystem* Sim, const FTutorialFixture& Fixture, const FIntPoint& Cell, float Seconds)
+	/** One report: the run with the delay at Cell set to Seconds (back to its setting afterwards). */
+	struct FReportCase
 	{
+		HueRunReport::FResult Result;
+		FString Text;
+		int32 Before = 0;
+	};
+
+	FReportCase ReportWithDelay(FAutomationTestBase& Test, UPulseSubsystem* Sim, const FTutorialFixture& Fixture, const FIntPoint& Cell, float Seconds)
+	{
+		FReportCase Case;
 		AHueDelayBlock* Delay = Cast<AHueDelayBlock>(Fixture.Board->GetBlockAt(Cell));
 		if (!Test.TestNotNull(FString::Printf(TEXT("Delay at (%d,%d)"), Cell.X, Cell.Y), Delay))
 		{
-			return FString();
+			return Case;
 		}
-		const float Baseline = Delay->GetDelaySeconds();
+		const float Setting = Delay->GetDelaySeconds();
 		Delay->SetDelaySeconds(Seconds);
 		FLogicRun Run;
 		RunTutorialLogic(Test, Sim, Fixture, 1.0 / 30.0, Run);
-		Delay->SetDelaySeconds(Baseline);
+		Delay->SetDelaySeconds(Setting);
+		const HueRunReport::FInput In = MakeReportInput(Fixture, Run);
+		Case.Before = In.CurrentObjective;
+		Case.Result = HueRunReport::Build(In);
 		TArray<FString> Texts;
-		for (const HueRunReport::FLine& Line : HueRunReport::Build(MakeReportInput(Fixture, Run.History)))
+		for (const HueRunReport::FLine& Line : Case.Result.Lines)
 		{
 			Texts.Add(Line.Text);
 		}
-		const FString Joined = FString::Join(Texts, TEXT(" | "));
-		Test.AddInfo(FString::Printf(TEXT("%s, delay (%d,%d) = %.2f s: %s"), *Fixture.Board->GetBoardName(), Cell.X, Cell.Y, Seconds, *Joined));
-		return Joined;
+		Case.Text = FString::Join(Texts, TEXT(" | "));
+		Test.AddInfo(FString::Printf(TEXT("%s, delay (%d,%d) = %.2f s: %s"), *Fixture.Board->GetBoardName(), Cell.X, Cell.Y, Seconds, *Case.Text));
+		return Case;
+	}
+
+	/** Objectives completed (prediction) with the delay at Cell set to Seconds. */
+	int32 CompletedWithDelay(FAutomationTestBase& Test, UPulseSubsystem* Sim, const FTutorialFixture& Fixture, const FIntPoint& Cell, float Seconds)
+	{
+		AHueDelayBlock* Delay = Cast<AHueDelayBlock>(Fixture.Board->GetBlockAt(Cell));
+		if (!Delay)
+		{
+			return -1;
+		}
+		const float Setting = Delay->GetDelaySeconds();
+		Delay->SetDelaySeconds(Seconds);
+		FLogicRun Run;
+		RunTutorialLogic(Test, Sim, Fixture, 1.0 / 30.0, Run);
+		Delay->SetDelaySeconds(Setting);
+		EvaluateTutorialObjectives(Fixture, Run.History);
+		return Fixture.Board->GetCurrentObjectiveIndex();
 	}
 }
 
@@ -3789,68 +3841,141 @@ bool FHueboxReportTimingAdviceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Shift: two steps"), HueRunReport::DescribeShift(0.51f), FString(TEXT("about 0.50 s (2 delay steps)")));
 	TestEqual(TEXT("Playtest clock: mm:ss like the form"), UHuePlaytestLog::FormatClock(65.9), FString(TEXT("01:05")));
 
+	// The receiver's rule on what-if histories: different motion colours in one instant cancel, keys stay.
+	{
+		const TArray<FHueColorEvent> Normal = HueRunReport::Normalize({ MakeEvent(2.0f, EHueColor::B), MakeEvent(1.0f, EHueColor::A),
+			MakeEvent(1.0f, EHueColor::Y), MakeEvent(2.0f, EHueColor::N), MakeEvent(3.0f, EHueColor::B), MakeEvent(3.0f, EHueColor::B) });
+		TestEqual(TEXT("Normalize: R + Y at 1 s, the C / W conflict at 2 s gone, one C at 3 s"), DescribeHistory(Normal),
+			DescribeHistory({ MakeEvent(1.0f, EHueColor::A), MakeEvent(1.0f, EHueColor::Y), MakeEvent(3.0f, EHueColor::B) }));
+	}
+
 	FHueTestWorld TestWorld;
 	UPulseSubsystem* Sim = TestWorld.GetSim();
 	UTEST_NOT_NULL(TEXT("Pulse subsystem"), Sim);
 	Sim->SetVisualsEnabled(false);
 
-	auto Expect = [this](const FString& Report, const TCHAR* What, std::initializer_list<const TCHAR*> Parts)
+	auto Expect = [this](const FReportCase& Case, const TCHAR* What, std::initializer_list<const TCHAR*> Parts)
 	{
 		for (const TCHAR* Part : Parts)
 		{
-			TestTrue(FString::Printf(TEXT("%s: the report says \"%s\" (%s)"), What, Part, *Report), Report.Contains(Part));
+			TestTrue(FString::Printf(TEXT("%s: the report says \"%s\" (%s)"), What, Part, *Case.Text), Case.Text.Contains(Part));
 		}
 	};
+	// The strongest check: the advised change, made on the delay that carries that colour, gets past the objective.
+	auto ExpectAdvice = [this, Sim](const FTutorialFixture& Fixture, const FReportCase& Case, const TCHAR* What, EHueColor Color,
+		int32 Steps, const FIntPoint& Cell, float Seconds)
+	{
+		const HueRunReport::FAdvice& Advice = Case.Result.Advice;
+		if (!TestTrue(FString::Printf(TEXT("%s: has advice (%s)"), What, *Case.Text), Advice.bValid))
+		{
+			return;
+		}
+		TestEqual(FString::Printf(TEXT("%s: advice moves %s"), What, HueColor::Label(Color)), Advice.Color, Color);
+		TestEqual(FString::Printf(TEXT("%s: advice steps"), What), Advice.Steps, Steps);
+		const int32 After = CompletedWithDelay(*this, Sim, Fixture, Cell, Seconds + Advice.Steps * AHueDelayBlock::DelayStep);
+		TestTrue(FString::Printf(TEXT("%s: following it gets past objective %d (now %d)"), What, Case.Before + 1, After), After > Case.Before);
+	};
 
-	// Exercise 4, the strike: baseline 2.50 s, window 2.25 - 2.75. Two steps off either way says so.
+	// ---- Exercise 2: the push and the pull through one receiver -------------------------------------------------
+	{
+		TArray<FHueBoardLayout> Layouts;
+		AHueTutorialBuilder::MakeDefaultTutorialLayouts(Layouts);
+		FTutorialFixture Fixture;
+		UTEST_TRUE(TEXT("Exercise 2 spawned"), SpawnTutorialBoard(*this, TestWorld, Layouts[1], Fixture));
+		const FIntPoint Cell(5, 1);
+		// As shipped (delay 0.50 s) R and C arrive together and cancel: say so, and move the C away from the R.
+		const FReportCase Shipped = ReportWithDelay(*this, Sim, Fixture, Cell, 0.5f);
+		Expect(Shipped, TEXT("Exercise 2 as shipped"), { TEXT("cancelled out"), TEXT("Move the C"), TEXT("later") });
+		TestTrue(TEXT("Exercise 2 as shipped: the conflict comes first"), Shipped.Result.Lines.Num() > 0 && Shipped.Result.Lines[0].Text.Contains(TEXT("together")));
+		ExpectAdvice(Fixture, Shipped, TEXT("Exercise 2 as shipped"), EHueColor::B, Shipped.Result.Advice.Steps, Cell, 0.5f);
+		TestTrue(TEXT("Exercise 2 as shipped: the C has to come later"), Shipped.Result.Advice.Steps > 0 && Shipped.Result.Advice.bFromConflict);
+		// The pull 0.25 s after the push, while she is still speeding up: far too early, by many steps (not a speed guess).
+		const FReportCase Early = ReportWithDelay(*this, Sim, Fixture, Cell, 0.75f);
+		Expect(Early, TEXT("Exercise 2, pull at 1.50 s"), { TEXT("far marker"), TEXT("too early") });
+		ExpectAdvice(Fixture, Early, TEXT("Exercise 2, pull at 1.50 s"), EHueColor::B, Early.Result.Advice.Steps, Cell, 0.75f);
+		TestTrue(FString::Printf(TEXT("Exercise 2, pull at 1.50 s: within the 8 s of a delay (%d steps)"), Early.Result.Advice.Steps),
+			Early.Result.Advice.Steps > 0 && Early.Result.Advice.Steps <= 32);
+	}
+
+	// ---- Exercise 4: the strike (baseline 2.50 s, window 2.25 - 2.75) ----------------------------------------------
 	{
 		TArray<FHueBoardLayout> Layouts;
 		AHueTutorialBuilder::MakeDefaultTutorialLayouts(Layouts);
 		FTutorialFixture Fixture;
 		UTEST_TRUE(TEXT("Exercise 4 spawned"), SpawnTutorialBoard(*this, TestWorld, Layouts[3], Fixture));
 
-		// Only the turn: the push runs, no Y ever comes - she runs into the glass.
+		// Only the turn: the push runs, no Y exists - she runs into the glass, and the hint says how a Y is made.
 		const FHueBlockSpec* Turn = Layouts[3].SolutionBlocks.FindByPredicate([](const FHueBlockSpec& Spec) { return Spec.Kind == EHueBlockKind::Turn; });
 		UTEST_NOT_NULL(TEXT("Exercise 4 turn"), Turn);
 		AHueTutorialBuilder::SpawnBlockFromSpec(Fixture.Board, *Turn, Fixture.Rig);
 		{
 			FLogicRun Run;
 			RunTutorialLogic(*this, Sim, Fixture, 1.0 / 30.0, Run);
-			TArray<FString> Texts;
-			for (const HueRunReport::FLine& Line : HueRunReport::Build(MakeReportInput(Fixture, Run.History)))
+			FReportCase NoKey;
+			NoKey.Result = HueRunReport::Build(MakeReportInput(Fixture, Run));
+			for (const HueRunReport::FLine& Line : NoKey.Result.Lines)
 			{
-				Texts.Add(Line.Text);
+				NoKey.Text += Line.Text + TEXT(" | ");
 			}
-			Expect(FString::Join(Texts, TEXT(" | ")), TEXT("Exercise 4 without the key"), { TEXT("ran into the glass"), TEXT("No Y reached her"), TEXT("R[R--] + G[-G-]") });
+			Expect(NoKey, TEXT("Exercise 4 without the key"), { TEXT("ran into the glass"), TEXT("No Y reached her"), TEXT("R[R--] + G[-G-]") });
 		}
 
 		AHueTutorialBuilder::InstallSolution(Fixture.Board, Layouts[3]);
-		const FIntPoint DelayCell(4, 2);
-		Expect(ReportWithDelay(*this, Sim, Fixture, DelayCell, 2.0f), TEXT("Exercise 4, delay 2.00 s"), { TEXT("too early"), TEXT("2 delay steps") });
-		Expect(ReportWithDelay(*this, Sim, Fixture, DelayCell, 3.0f), TEXT("Exercise 4, delay 3.00 s"), { TEXT("too late"), TEXT("2 delay steps") });
-		Expect(ReportWithDelay(*this, Sim, Fixture, DelayCell, 2.5f), TEXT("Exercise 4, baseline"), { TEXT("Every objective done") });
+		const FIntPoint Cell(4, 2);
+		const FReportCase Early = ReportWithDelay(*this, Sim, Fixture, Cell, 2.0f);
+		Expect(Early, TEXT("Exercise 4, delay 2.00 s"), { TEXT("Y strike at 48%"), TEXT("too early"), TEXT("2 delay steps") });
+		ExpectAdvice(Fixture, Early, TEXT("Exercise 4, delay 2.00 s"), EHueColor::Y, 2, Cell, 2.0f);
+		const FReportCase Late = ReportWithDelay(*this, Sim, Fixture, Cell, 3.0f);
+		Expect(Late, TEXT("Exercise 4, delay 3.00 s"), { TEXT("too late"), TEXT("2 delay steps") });
+		ExpectAdvice(Fixture, Late, TEXT("Exercise 4, delay 3.00 s"), EHueColor::Y, -2, Cell, 3.0f);
+		// So late that she runs into the glass first: the game clears the Y on its way - it is late, not missing.
+		const FReportCase TooLate = ReportWithDelay(*this, Sim, Fixture, Cell, 3.25f);
+		Expect(TooLate, TEXT("Exercise 4, delay 3.25 s"), { TEXT("still on its way"), TEXT("at least"), TEXT("earlier") });
+		TestFalse(FString::Printf(TEXT("Exercise 4, delay 3.25 s: no mixing hint (%s)"), *TooLate.Text), TooLate.Text.Contains(TEXT("mix them")));
+		TestTrue(TEXT("Exercise 4, delay 3.25 s: a lower bound"), TooLate.Result.Advice.bAtLeast && TooLate.Result.Advice.Steps < 0);
+		ExpectAdvice(Fixture, TooLate, TEXT("Exercise 4, delay 3.25 s"), EHueColor::Y, TooLate.Result.Advice.Steps, Cell, 3.25f);
+		Expect(ReportWithDelay(*this, Sim, Fixture, Cell, 2.5f), TEXT("Exercise 4, baseline"), { TEXT("Every objective done") });
 	}
 
 	TArray<FHueBoardLayout> Level2;
 	AHueTutorialBuilder::MakeLevel2Layouts(Level2);
 	UTEST_EQUAL(TEXT("Level 2 boards"), Level2.Num(), 2);
 
-	// The rehearsal, the pull back: one step too early and she turns before the far marker.
+	// ---- Rehearsal: the pull back ----------------------------------------------------------------------------------
 	{
 		FTutorialFixture Fixture;
 		UTEST_TRUE(TEXT("Rehearsal spawned"), SpawnTutorialBoard(*this, TestWorld, Level2[0], Fixture));
 		AHueTutorialBuilder::InstallSolution(Fixture.Board, Level2[0]);
-		Expect(ReportWithDelay(*this, Sim, Fixture, FIntPoint(4, 2), 2.5f), TEXT("Rehearsal, pull back 2.50 s"),
-			{ TEXT("far marker"), TEXT("too early"), TEXT("1 delay step") });
+		const FIntPoint Cell(4, 2);
+		const FReportCase OneEarly = ReportWithDelay(*this, Sim, Fixture, Cell, 2.5f);
+		Expect(OneEarly, TEXT("Rehearsal, pull back 2.50 s"), { TEXT("far marker"), TEXT("too early"), TEXT("every objective is done") });
+		ExpectAdvice(Fixture, OneEarly, TEXT("Rehearsal, pull back 2.50 s"), EHueColor::B, OneEarly.Result.Advice.Steps, Cell, 2.5f);
+		// A fresh delay (0 s): the pull comes before the strike zone - the strike is not to blame, the pull is.
+		const FReportCase Fresh = ReportWithDelay(*this, Sim, Fixture, Cell, 0.f);
+		Expect(Fresh, TEXT("Rehearsal, pull back 0 s"), { TEXT("never got to the strike zone"), TEXT("pull back"), TEXT("too early") });
+		ExpectAdvice(Fixture, Fresh, TEXT("Rehearsal, pull back 0 s"), EHueColor::B, Fresh.Result.Advice.Steps, Cell, 0.f);
 	}
 
-	// The exhibition box, the brake: baseline 5.50 s, window 5.25 - 5.75.
+	// ---- Exhibition box: the brake (baseline 5.50 s, window 5.25 - 5.75) --------------------------------------------
 	{
 		FTutorialFixture Fixture;
 		UTEST_TRUE(TEXT("Exhibition box spawned"), SpawnTutorialBoard(*this, TestWorld, Level2[1], Fixture));
 		AHueTutorialBuilder::InstallSolution(Fixture.Board, Level2[1]);
-		Expect(ReportWithDelay(*this, Sim, Fixture, FIntPoint(2, 4), 6.0f), TEXT("Box, brake 6.00 s"), { TEXT("spotlight"), TEXT("too late"), TEXT("2 delay steps") });
-		Expect(ReportWithDelay(*this, Sim, Fixture, FIntPoint(2, 4), 5.0f), TEXT("Box, brake 5.00 s"), { TEXT("spotlight"), TEXT("too early"), TEXT("2 delay steps") });
+		const FIntPoint Cell(2, 4);
+		const FReportCase Late = ReportWithDelay(*this, Sim, Fixture, Cell, 6.0f);
+		Expect(Late, TEXT("Box, brake 6.00 s"), { TEXT("spotlight"), TEXT("too late"), TEXT("2 delay steps") });
+		ExpectAdvice(Fixture, Late, TEXT("Box, brake 6.00 s"), EHueColor::N, -2, Cell, 6.0f);
+		const FReportCase Early = ReportWithDelay(*this, Sim, Fixture, Cell, 5.0f);
+		Expect(Early, TEXT("Box, brake 5.00 s"), { TEXT("spotlight"), TEXT("too early"), TEXT("2 delay steps") });
+		ExpectAdvice(Fixture, Early, TEXT("Box, brake 5.00 s"), EHueColor::N, 2, Cell, 5.0f);
+		// The brake while she still runs out (W at 5.00 s, past the far marker after it): far too EARLY, not late.
+		const FReportCase Outward = ReportWithDelay(*this, Sim, Fixture, Cell, 2.25f);
+		Expect(Outward, TEXT("Box, brake 2.25 s"), { TEXT("too early") });
+		ExpectAdvice(Fixture, Outward, TEXT("Box, brake 2.25 s"), EHueColor::N, 13, Cell, 2.25f);
+		// A fresh brake delay (0 s) stops her before the glass: the brake is too early, not the strike.
+		const FReportCase Fresh = ReportWithDelay(*this, Sim, Fixture, Cell, 0.f);
+		Expect(Fresh, TEXT("Box, brake 0 s"), { TEXT("never got to the strike zone"), TEXT("brake"), TEXT("too early") });
+		ExpectAdvice(Fixture, Fresh, TEXT("Box, brake 0 s"), EHueColor::N, Fresh.Result.Advice.Steps, Cell, 0.f);
 	}
 	return true;
 }

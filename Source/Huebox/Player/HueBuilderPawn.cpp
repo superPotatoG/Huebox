@@ -1001,10 +1001,8 @@ void AHueBuilderPawn::HandlePrevBoard()
 void AHueBuilderPawn::HandleToggleHelp()
 {
 	bShowHelp = !bShowHelp;
-	if (bShowHelp)
-	{
-		UHuePlaytestLog::Note(this, EHuePlaytestEvent::HelpOpened, FocusedBoard.Get());
-	}
+	// The panel starts open: the log keeps when it was hidden and how often it was opened again.
+	UHuePlaytestLog::Note(this, bShowHelp ? EHuePlaytestEvent::HelpOpened : EHuePlaytestEvent::HelpClosed, FocusedBoard.Get());
 }
 
 void AHueBuilderPawn::HandlePauseMenu()

@@ -172,6 +172,8 @@ private:
 
 	/** Performer motion of the current / last run (plain data). */
 	TArray<FHueTraceSample> RunTrace;
+	/** Key colours still on their way when the last run failed (captured before the simulation is cleared). */
+	TArray<EHueColor> PendingKeysAtEnd;
 	TArray<HueRunReport::FLine> RunReport;
 	/** Board the report is about. Weak: a report never keeps a board alive. */
 	TWeakObjectPtr<AHueBoard> RunReportBoard;

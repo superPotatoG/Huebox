@@ -77,6 +77,10 @@ public:
 	void TickObjectives(float DeltaSeconds);
 	/** Pure objective step (unit-testable): only the current objective can complete; returns true when all done. */
 	bool EvaluateObjectives(const FHueRigSample& Sample, float DeltaSeconds);
+	/** The same step on outside state (the run report's what-if predictions use it without touching a board):
+	 *  InOutCurrent = first incomplete objective, InOutHoldTimer = the stop objective's hold. */
+	static bool StepObjectives(const TArray<FHueObjective>& InObjectives, const FHueRigSample& Sample, float DeltaSeconds,
+		int32& InOutCurrent, float& InOutHoldTimer);
 	bool AreObjectivesComplete() const { return Objectives.Num() > 0 && CurrentObjective >= Objectives.Num(); }
 	int32 GetCurrentObjectiveIndex() const { return CurrentObjective; }
 	float GetHoldProgress() const { return HoldTimer; }

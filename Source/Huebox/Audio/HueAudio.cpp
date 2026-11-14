@@ -8,6 +8,8 @@
 #include "Misc/App.h"
 #include "Sound/SoundBase.h"
 
+#include "Game/ExhibitManager.h"
+
 namespace HueAudioPrivate
 {
 	const TCHAR* const Folder = TEXT("/Game/Huebox/Audio");
@@ -17,11 +19,13 @@ namespace HueAudioPrivate
 		TEXT("Huebox sound effects volume, 0 (silent) .. 1 (full)."),
 		ECVF_Default);
 
-	/** The same sound restarting within this window plays once (simultaneous events in one frame). */
+	/** The same sound restarting within this window plays once (simultaneous events in one frame), unless the newcomer
+	 *  is louder: then it plays too (see PlayAsset). */
 	constexpr double DefaultMinInterval = 0.03;
 	/** Blocked pulses come in bursts (a whole wave hitting a wall): thin them out more. */
 	constexpr double BlockedMinInterval = 0.09;
-	/** A colour chord: a mixer and the receiver can hand on the same colour in the same frame. */
+	/** A colour chord: two receivers / mixers of one board can sound the same colour in one logical instant (a mixer
+	 *  emits during the arrivals, the receiver resolves at the end of the instant - the louder receiver chord still plays). */
 	constexpr double ColorMinInterval = 0.05;
 
 	UHueAudioSubsystem* Find(const UObject* WorldContext)
@@ -96,6 +100,8 @@ void UHueAudioSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		FindOrLoad(GetColorAssetName(Color));
 	}
+	// One line per level: a packaged build that misses the audio folder says so here.
+	UE_LOG(LogHuebox, Log, TEXT("HueAudio: %d / %d sounds ready"), Sounds.Num(), Sounds.Num() + Missing.Num());
 }
 
 void UHueAudioSubsystem::Deinitialize()
@@ -109,7 +115,9 @@ void UHueAudioSubsystem::Deinitialize()
 bool UHueAudioSubsystem::CanPlay() const
 {
 	const UWorld* World = GetWorld();
-	if (!World || !World->IsGameWorld() || GIsAutomationTesting || !FApp::CanEverRenderAudio())
+	// Automated runs (tests, -HueSelfTest validation, -HueShot captures) stay silent: nobody listens, and a background
+	// validation run must not play gongs through the speakers.
+	if (!World || !World->IsGameWorld() || AExhibitManager::IsAutomatedRun() || !FApp::CanEverRenderAudio())
 	{
 		return false;
 	}
@@ -150,7 +158,8 @@ void UHueAudioSubsystem::PlayAsset(const FString& AssetName, float Volume, float
 
 	const FName Key(*AssetName);
 	const double Now = FPlatformTime::Seconds();
-	if (const double* Last = LastStart.Find(Key); Last && Now - *Last < MinIntervalSeconds)
+	// Within the window only a louder request gets through (a soft mixer chord must not swallow the receiver's full one).
+	if (const FLastStart* Last = LastStart.Find(Key); Last && Now - Last->Seconds < MinIntervalSeconds && Volume <= Last->Volume + KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
@@ -160,7 +169,7 @@ void UHueAudioSubsystem::PlayAsset(const FString& AssetName, float Volume, float
 	{
 		return;
 	}
-	LastStart.Add(Key, Now);
+	LastStart.Add(Key, FLastStart{ Now, Volume });
 	const float FinalPitch = FMath::Clamp(Pitch, 0.25f, 4.f);
 	if (bPersistAcrossLevels)
 	{

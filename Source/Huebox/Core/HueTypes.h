@@ -236,6 +236,13 @@ struct FHueColorEvent
 	EHueColor Color = EHueColor::N;
 };
 
+/** Different motion colours that reached a receiver in the same instant and cancelled out (the colour stayed). */
+struct FHueColorConflict
+{
+	float TimeSeconds = 0.f;
+	TArray<EHueColor, TInlineAllocator<3>> Colors;
+};
+
 /** Where a live pulse is right now, for the minimap. CellPosition is fractional board-local cell coordinates:
  *  (x, y) = centre of cell (x, y); a pulse halfway from (1,2) to (2,2) is at (1.5, 2). */
 struct FHuePulseSnapshot

@@ -246,9 +246,9 @@ void APulseBlock::FlashBlocked(EHueDir Face)
 	FlashFace = Face;
 	bFlashing = true;
 	RefreshVisuals();
-	// A dull knock with every red flash (bursts thin out in the audio subsystem); the playtest log counts them.
+	// A dull knock with every red flash (bursts thin out in the audio subsystem). The playtest log counts them where
+	// the reason is known (ReportBlocked: routing; the mixer / delay / receiver: timing and mixing).
 	UHueAudioSubsystem::Play(this, EHueCue::Blocked);
-	UHuePlaytestLog::Note(this, EHuePlaytestEvent::Blocked, GetBoard());
 
 	// Method-pointer timer: the delegate is bound to this UObject, so it can never fire into a dead actor, and
 	// EndPlay clears it explicitly. Re-flashing restarts the same handle.
@@ -704,6 +704,10 @@ void APulseBlock::ReportBlocked(const FPulseData& Pulse, UPulseSubsystem& Sim, c
 
 	Sim.Report(EHueFeedbackKind::Warning, FString::Printf(TEXT("%s: %s"), *DescribeBlock(), *Why), Cell);
 	FlashBlocked(EntryFace);
+	// The form's "port or direction placed wrong": a pulse refused by one of the player's own (removable) modules. A
+	// fixed block refusing it (a barrier, a source, a locked brick) is part of the puzzle: counted with the other flashes.
+	UHuePlaytestLog::Note(this, IsRemovable() ? EHuePlaytestEvent::Blocked : EHuePlaytestEvent::OtherFlash, GetBoard(),
+		FString::Printf(TEXT("%s: %s"), *DescribeBlock(), *Why));
 }
 
 FString APulseBlock::DescribeBlock() const

@@ -80,6 +80,8 @@ public:
 	/** +/- Steps * 0.25 s (Z / X keys; Shift: CoarseSteps at once). */
 	void AdjustDelay(int32 Steps);
 	bool IsHolding() const { return bHolding; }
+	/** Colour of the held pulse (only meaningful while IsHolding). */
+	EHueColor GetHeldColor() const { return HeldPulse.Color; }
 
 protected:
 	/** Snaps an editor-entered delay to the 0.25 s grid. */

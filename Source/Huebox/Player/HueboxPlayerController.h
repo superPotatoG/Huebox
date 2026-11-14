@@ -119,6 +119,10 @@ protected:
 	void ShowMenu(EHueMenu NewMenu);
 	/** Closes the open card: back to the title screen's menu if it came from there, else no menu. */
 	void DismissCard();
+	/** Takes the possessed pawn's input off (menu open) or puts it back. */
+	void SetPawnInputBlocked(bool bBlocked);
+	/** False for a moment after a card opened: confirm / click are ignored then (see the .cpp). */
+	bool IsMenuInputSettled() const;
 	void EnsureInputConfig();
 	void SetMenuContextActive(bool bActive);
 
@@ -132,4 +136,6 @@ protected:
 	bool bOnTitleScreen = false;
 	/** The open card (Menu == Card). */
 	FHueCard Card;
+	/** World real time when the open menu appeared. */
+	double MenuOpenedRealTime = 0.0;
 };

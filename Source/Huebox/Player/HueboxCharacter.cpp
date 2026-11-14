@@ -489,11 +489,10 @@ void AHueboxCharacter::HandleReset()
 void AHueboxCharacter::HandleToggleHelp()
 {
 	bShowHelp = !bShowHelp;
-	if (bShowHelp)
-	{
-		const AExhibitManager* Manager = AExhibitManager::Get(this);
-		UHuePlaytestLog::Note(this, EHuePlaytestEvent::HelpOpened, Manager ? Manager->FindBoardNear(GetActorLocation()) : nullptr);
-	}
+	// The panel starts open: the log keeps when it was hidden and how often it was opened again.
+	const AExhibitManager* Manager = AExhibitManager::Get(this);
+	UHuePlaytestLog::Note(this, bShowHelp ? EHuePlaytestEvent::HelpOpened : EHuePlaytestEvent::HelpClosed,
+		Manager ? Manager->FindBoardNear(GetActorLocation()) : nullptr);
 }
 
 void AHueboxCharacter::HandlePauseMenu()

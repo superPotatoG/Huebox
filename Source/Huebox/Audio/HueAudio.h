@@ -46,8 +46,9 @@ enum class EHueCue : uint8
 /**
  * Plays the game's sounds: 2D one-shots of a shadow-puppet theatre band (woodblock and clapper for the workbench,
  * plucked strings for the colours, gongs and cymbal for the stage). Purely presentation - nothing in the rules waits
- * for a sound - and silent wherever there is no audio (no audio device, -nosound, automation tests), so callers never
- * check. Sounds load once per world (preloaded at begin play) and stay referenced while the world lives.
+ * for a sound - and silent wherever there is no audio or nobody listens (no audio device, -nosound, automation tests,
+ * -HueSelfTest / -HueShot runs), so callers never check. Sounds load once per world (preloaded at begin play) and stay
+ * referenced while the world lives.
  * Volume: console variable hue.SfxVolume (0..1).
  */
 UCLASS()
@@ -80,7 +81,7 @@ protected:
 	 *  frame - four pulses blocked at once - is one sound, not four stacked ones). */
 	void PlayAsset(const FString& AssetName, float Volume, float Pitch, double MinIntervalSeconds, bool bPersistAcrossLevels = false);
 	USoundBase* FindOrLoad(const FString& AssetName);
-	/** False without a game world, without an audio device or during automation tests. */
+	/** False without a game world or an audio device, and in automated runs (AExhibitManager::IsAutomatedRun). */
 	bool CanPlay() const;
 
 	/** Loaded sounds by asset name; the UPROPERTY keeps them from being collected while the world lives. */
@@ -89,6 +90,11 @@ protected:
 
 	/** Names that did not load (warned once, never retried). */
 	TSet<FName> Missing;
-	/** Real time each asset last started. */
-	TMap<FName, double> LastStart;
+	/** Real time and volume each asset last started with. */
+	struct FLastStart
+	{
+		double Seconds = 0.0;
+		float Volume = 0.f;
+	};
+	TMap<FName, FLastStart> LastStart;
 };

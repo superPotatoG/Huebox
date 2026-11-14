@@ -1,6 +1,7 @@
 #include "Blocks/HueFixedBlocks.h"
 
 #include "Audio/HueAudio.h"
+#include "Game/HuePlaytestLog.h"
 #include "Rig/ReactiveRig.h"
 #include "Simulation/PulseSubsystem.h"
 
@@ -248,6 +249,9 @@ void AHueReceiverBlock::ResolveMotionGroup(UPulseSubsystem& Sim)
 	{
 		// Different colours at the same logical time cancel: state unchanged (GDD).
 		++ConflictCount;
+		FHueColorConflict& Conflict = Conflicts.AddDefaulted_GetRef();
+		Conflict.TimeSeconds = static_cast<float>(TimeSeconds);
+		Conflict.Colors.Append(Distinct);
 		TArray<FString> Names;
 		for (const EHueColor Color : Distinct)
 		{
@@ -260,6 +264,7 @@ void AHueReceiverBlock::ResolveMotionGroup(UPulseSubsystem& Sim)
 				*DescribeBlock(), TimeSeconds, *List, HueColor::Label(CurrentColor)),
 			Cell);
 		FlashBlocked(LastEntryFace);
+		UHuePlaytestLog::Note(this, EHuePlaytestEvent::OtherFlash, GetBoard(), FString::Printf(TEXT("receiver conflict %s at %.2f s"), *List, TimeSeconds));
 		return;
 	}
 
@@ -292,6 +297,7 @@ void AHueReceiverBlock::ResetBlock()
 	PendingTimeMs = 0;
 	AppliedHistory.Reset();
 	ConflictCount = 0;
+	Conflicts.Reset();
 	Super::ResetBlock();
 }
 

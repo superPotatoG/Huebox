@@ -3,7 +3,6 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
-#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/DateTime.h"
@@ -20,6 +19,19 @@ namespace HuePlaytestPrivate
 		TEXT("1: write playtest metrics to Saved/Playtest (events + per-board summary); 0: off."),
 		ECVF_Default);
 
+	/** The next tester: new files, counters from zero (typed into the console between two testers). */
+	FAutoConsoleCommandWithWorld CmdNewSession(
+		TEXT("hue.PlaytestNewSession"),
+		TEXT("Starts a new playtest log (new CSV files, counters and clock from zero) - for the next tester."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+			if (UHuePlaytestLog* Log = GameInstance ? GameInstance->GetSubsystem<UHuePlaytestLog>() : nullptr)
+			{
+				Log->StartNewSession();
+			}
+		}));
+
 	const TCHAR* EventName(EHuePlaytestEvent Event)
 	{
 		switch (Event)
@@ -31,8 +43,10 @@ namespace HuePlaytestPrivate
 		case EHuePlaytestEvent::RunCompleted:   return TEXT("complete");
 		case EHuePlaytestEvent::RunFailed:      return TEXT("failed");
 		case EHuePlaytestEvent::RunReset:       return TEXT("reset");
-		case EHuePlaytestEvent::Blocked:        return TEXT("red flash");
-		case EHuePlaytestEvent::HelpOpened:     return TEXT("help");
+		case EHuePlaytestEvent::Blocked:        return TEXT("red flash (own module: port / direction)");
+		case EHuePlaytestEvent::OtherFlash:     return TEXT("red flash (fixed block / timing / mixing)");
+		case EHuePlaytestEvent::HelpOpened:     return TEXT("help opened");
+		case EHuePlaytestEvent::HelpClosed:     return TEXT("help hidden");
 		case EHuePlaytestEvent::Placed:         return TEXT("placed");
 		case EHuePlaytestEvent::Collected:      return TEXT("collected");
 		case EHuePlaytestEvent::LevelCompleted: return TEXT("level complete");
@@ -66,18 +80,28 @@ void UHuePlaytestLog::Note(const UObject* WorldContext, EHuePlaytestEvent Event,
 void UHuePlaytestLog::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-
-	SessionStart = FPlatformTime::Seconds();
 	bEnabled = !AExhibitManager::IsAutomatedRun() && !IsRunningCommandlet();
+	StartNewSession();
+}
+
+void UHuePlaytestLog::StartNewSession()
+{
+	Stats.Reset();
+	EventLines.Reset();
+	RunCount = 0;
+	bWarnedWriteFailure = false;
+	SessionStart = FPlatformTime::Seconds();
 	if (!bEnabled)
 	{
 		return;
 	}
 	const FString Stamp = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"));
-	const FString Folder = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtest"));
+	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtest")));
 	EventsPath = FPaths::Combine(Folder, FString::Printf(TEXT("Huebox_%s_events.csv"), *Stamp));
 	SummaryPath = FPaths::Combine(Folder, FString::Printf(TEXT("Huebox_%s_summary.csv"), *Stamp));
-	// The header goes in with the first event: a session that never plays leaves no files behind.
+	// The files appear with the first event: a session that never plays leaves nothing behind. Where they go (in a
+	// Shipping build Saved/ is under the user's local app data, not next to the game):
+	UE_LOG(LogHuebox, Display, TEXT("HuePlaytestLog: this session writes %s and %s"), *EventsPath, *SummaryPath);
 }
 
 FString UHuePlaytestLog::FormatClock(double Seconds)
@@ -123,53 +147,67 @@ void UHuePlaytestLog::Record(const UObject* WorldContext, EHuePlaytestEvent Even
 		{
 			S.FirstSeen = Now;
 		}
+		// Work on the board starts with the first block placed or collected, or the first run - not with a look at it.
+		const bool bWork = Event == EHuePlaytestEvent::Placed || Event == EHuePlaytestEvent::Collected || Event == EHuePlaytestEvent::RunStarted;
+		if (bWork && S.Start < 0.0)
+		{
+			S.Start = Now;
+		}
 		switch (Event)
 		{
 		case EHuePlaytestEvent::RunStarted:    ++S.Runs; break;
 		case EHuePlaytestEvent::FirstDelivery: S.FirstDelivery = S.FirstDelivery < 0.0 ? Now : S.FirstDelivery; break;
 		case EHuePlaytestEvent::RunCompleted:  S.Completed = S.Completed < 0.0 ? Now : S.Completed; break;
 		case EHuePlaytestEvent::Blocked:       ++S.Blocked; break;
-		case EHuePlaytestEvent::HelpOpened:    ++S.Help; break;
+		case EHuePlaytestEvent::OtherFlash:    ++S.OtherFlashes; break;
+		case EHuePlaytestEvent::HelpOpened:    ++S.HelpReopened; break;
+		case EHuePlaytestEvent::HelpClosed:    S.HelpHidden = S.HelpHidden < 0.0 ? Now : S.HelpHidden; break;
 		case EHuePlaytestEvent::Placed:        ++S.Placed; break;
 		case EHuePlaytestEvent::Collected:     ++S.Collected; break;
 		default: break;
 		}
 	}
 
-	// Red flashes come in bursts and are counted in the summary; only the rest goes into the event list.
-	if (Event != EHuePlaytestEvent::Blocked)
-	{
-		if (IFileManager::Get().FileSize(*EventsPath) <= 0)
-		{
-			// A byte-order mark first, so a spreadsheet reads the board names' "·" as UTF-8; the rows then append without.
-			FFileHelper::SaveStringToFile(FString(TEXT("session_time,clock,level,board,event,run,detail")) + LINE_TERMINATOR, *EventsPath,
-				FFileHelper::EEncodingOptions::ForceUTF8);
-		}
-		AppendLine(FString::Printf(TEXT("%s,%s,%s,%s,%s,%d,%s"), *FormatClock(Now), *Field(FDateTime::Now().ToString(TEXT("%H:%M:%S"))),
-			*Field(Level), *Field(BoardName), *Field(EventName(Event)), RunCount, *Field(Detail)));
-	}
-	WriteSummary();
+	EventLines.Add(FString::Printf(TEXT("%s,%s,%s,%s,%s,%d,%s"), *FormatClock(Now), *Field(FDateTime::Now().ToString(TEXT("%H:%M:%S"))),
+		*Field(Level), *Field(BoardName), *Field(EventName(Event)), RunCount, *Field(Detail)));
+	WriteFiles();
 }
 
-void UHuePlaytestLog::AppendLine(const FString& Line) const
-{
-	FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *EventsPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
-		&IFileManager::Get(), FILEWRITE_Append);
-}
-
-void UHuePlaytestLog::WriteSummary() const
+void UHuePlaytestLog::WriteFiles()
 {
 	using namespace HuePlaytestPrivate;
 
-	// The form's table, one row per board: start, first pulse at the receiver, completion ("-" = not yet), runs, red
-	// flashes (wrong port or direction), help.
-	FString Text = TEXT("level,board,start,first_pulse_at_receiver,completed,runs,red_flashes,help_opened,placed,collected") LINE_TERMINATOR;
+	FString Events = TEXT("session_time,clock,level,board,event,run,detail") LINE_TERMINATOR;
+	for (const FString& Line : EventLines)
+	{
+		Events += Line + LINE_TERMINATOR;
+	}
+
+	// The form's table, one row per board: first seen, start (first real action), first pulse at the receiver,
+	// completion ("-" = not yet), runs, red flashes (on the player's own modules = port / direction placed wrong; the
+	// rest - fixed blocks, timing, mixing - apart), help.
+	FString Summary = TEXT("level,board,first_seen,start,first_pulse_at_receiver,completed,runs,red_flashes_own_modules,red_flashes_other,help,placed,collected") LINE_TERMINATOR;
 	auto Clock = [](double Seconds) { return Seconds < 0.0 ? FString(TEXT("-")) : FormatClock(Seconds); };
 	for (const FBoardStats& S : Stats)
 	{
-		Text += FString::Printf(TEXT("%s,%s,%s,%s,%s,%d,%d,%s,%d,%d") LINE_TERMINATOR, *Field(S.Level), *Field(S.Board), *Clock(S.FirstSeen),
-			*Clock(S.FirstDelivery), *Clock(S.Completed), S.Runs, S.Blocked, S.Help > 0 ? *FString::Printf(TEXT("yes (%d)"), S.Help) : TEXT("no"),
-			S.Placed, S.Collected);
+		// The help panel starts open: when it was hidden, and how often it was opened again.
+		const FString Help = FString::Printf(TEXT("open at start; %s; reopened %d"),
+			S.HelpHidden < 0.0 ? TEXT("not hidden") : *FString::Printf(TEXT("hidden %s"), *FormatClock(S.HelpHidden)), S.HelpReopened);
+		Summary += FString::Printf(TEXT("%s,%s,%s,%s,%s,%s,%d,%d,%d,%s,%d,%d") LINE_TERMINATOR, *Field(S.Level), *Field(S.Board), *Clock(S.FirstSeen),
+			*Clock(S.Start), *Clock(S.FirstDelivery), *Clock(S.Completed), S.Runs, S.Blocked, S.OtherFlashes, *Field(Help), S.Placed, S.Collected);
 	}
-	FFileHelper::SaveStringToFile(Text, *SummaryPath, FFileHelper::EEncodingOptions::ForceUTF8);
+
+	const bool bEvents = FFileHelper::SaveStringToFile(Events, *EventsPath, FFileHelper::EEncodingOptions::ForceUTF8);
+	const bool bSummary = FFileHelper::SaveStringToFile(Summary, *SummaryPath, FFileHelper::EEncodingOptions::ForceUTF8);
+	if ((!bEvents || !bSummary) && !bWarnedWriteFailure)
+	{
+		// Usually the file is open in a spreadsheet: nothing is lost, the next event writes everything again.
+		bWarnedWriteFailure = true;
+		UE_LOG(LogHuebox, Warning, TEXT("HuePlaytestLog: could not write %s - is it open in another program? It is written again with the next event."),
+			!bEvents ? *EventsPath : *SummaryPath);
+	}
+	else if (bEvents && bSummary)
+	{
+		bWarnedWriteFailure = false;
+	}
 }

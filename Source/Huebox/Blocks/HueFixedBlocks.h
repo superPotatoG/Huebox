@@ -88,10 +88,13 @@ public:
 	const TArray<FHueColorEvent>& GetAppliedHistory() const { return AppliedHistory; }
 	/** Number of conflicts (different colours at the same logical time) during this attempt. */
 	int32 GetConflictCount() const { return ConflictCount; }
+	/** The conflicts of this attempt: when, and which colours cancelled out. Cleared on reset. */
+	const TArray<FHueColorConflict>& GetConflicts() const { return Conflicts; }
 
 protected:
 	TArray<FHueColorEvent> AppliedHistory;
 	int32 ConflictCount = 0;
+	TArray<FHueColorConflict> Conflicts;
 
 	/** Faces (board-local) through which pulses may enter. */
 	UPROPERTY(EditAnywhere, Category = "Hue|Receiver")

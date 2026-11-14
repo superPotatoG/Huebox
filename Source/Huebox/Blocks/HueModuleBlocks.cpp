@@ -1,6 +1,7 @@
 #include "Blocks/HueModuleBlocks.h"
 
 #include "Audio/HueAudio.h"
+#include "Game/HuePlaytestLog.h"
 #include "Grid/HueBoard.h"
 #include "Simulation/PulseSubsystem.h"
 
@@ -212,6 +213,7 @@ EPulseResponse AHueDelayBlock::ReceivePulse(FPulseData& Pulse, UPulseSubsystem& 
 				*DescribeBlock(), HueColor::Label(HeldPulse.Color), HueColor::Label(Pulse.Color)),
 			Cell);
 		FlashBlocked(HueDir::Opposite(Pulse.Direction));
+		UHuePlaytestLog::Note(this, EHuePlaytestEvent::OtherFlash, GetBoard(), FString::Printf(TEXT("%s occupied"), *DescribeBlock()));
 		return EPulseResponse::Consumed;
 	}
 
@@ -373,6 +375,7 @@ EPulseResponse AHueMixerBlock::ReceivePulse(FPulseData& Pulse, UPulseSubsystem& 
 		LastFailureMs = NowMs;
 		Sim.Report(EHueFeedbackKind::Warning, FString::Printf(TEXT("%s: %s"), *DescribeBlock(), *LastFailure), Cell);
 		FlashBlocked(EntryFace);
+		UHuePlaytestLog::Note(this, EHuePlaytestEvent::OtherFlash, GetBoard(), FString::Printf(TEXT("%s: %s"), *DescribeBlock(), *LastFailure));
 		return EPulseResponse::Consumed;
 	}
 
@@ -497,6 +500,7 @@ void AHueMixerBlock::ReportMixFailure(UPulseSubsystem& Sim, const FString& Reaso
 	NoteOutput(FString::Printf(TEXT("failed @%.2fs: %s"), HueTime::MsToSeconds(LastFailureMs), *Reason));
 	Sim.Report(EHueFeedbackKind::Warning, FString::Printf(TEXT("%s: %s (%s)"), *DescribeBlock(), *Reason, *Detail), Cell);
 	FlashBlocked(Face);
+	UHuePlaytestLog::Note(this, EHuePlaytestEvent::OtherFlash, GetBoard(), FString::Printf(TEXT("%s: %s"), *DescribeBlock(), *Reason));
 }
 
 void AHueMixerBlock::ClearWaiting()

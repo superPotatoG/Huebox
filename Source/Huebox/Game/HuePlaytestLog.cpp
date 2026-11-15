@@ -126,7 +126,7 @@ FString UHuePlaytestLog::FormatClock(double Seconds)
 	return FString::Printf(TEXT("%02d:%02d"), Total / 60, Total % 60);
 }
 
-UHuePlaytestLog::FBoardStats& UHuePlaytestLog::StatsFor(const FString& Level, const FString& Board)
+UHuePlaytestLog::FBoardStats& UHuePlaytestLog::StatsFor(const FString& Level, const FString& Board, bool bHelpOpenNow)
 {
 	if (FBoardStats* Found = Stats.FindByPredicate([&](const FBoardStats& S) { return S.Level == Level && S.Board == Board; }))
 	{
@@ -135,7 +135,7 @@ UHuePlaytestLog::FBoardStats& UHuePlaytestLog::StatsFor(const FString& Level, co
 	FBoardStats& Added = Stats.AddDefaulted_GetRef();
 	Added.Level = Level;
 	Added.Board = Board;
-	Added.bHelpOpenWhenSeen = bHelpOpen;
+	Added.bHelpOpenWhenSeen = bHelpOpenNow;
 	return Added;
 }
 
@@ -143,7 +143,22 @@ void UHuePlaytestLog::Record(const UObject* WorldContext, EHuePlaytestEvent Even
 {
 	using namespace HuePlaytestPrivate;
 
-	if (!bEnabled || CVarPlaytestLog.GetValueOnGameThread() == 0)
+	if (!bEnabled)
+	{
+		return;
+	}
+	// The help panel's state is followed even while the log is switched off, so rows made later start from the truth.
+	// A row this very event creates takes the state from before it (a toggle as the first thing on a board).
+	const bool bHelpOpenBefore = Event == EHuePlaytestEvent::LevelStarted ? true : bHelpOpen;
+	if (Event == EHuePlaytestEvent::LevelStarted || Event == EHuePlaytestEvent::HelpOpened)
+	{
+		bHelpOpen = true; // a new level brings a new pawn, whose help panel starts open
+	}
+	else if (Event == EHuePlaytestEvent::HelpClosed)
+	{
+		bHelpOpen = false;
+	}
+	if (CVarPlaytestLog.GetValueOnGameThread() == 0)
 	{
 		return;
 	}
@@ -155,15 +170,11 @@ void UHuePlaytestLog::Record(const UObject* WorldContext, EHuePlaytestEvent Even
 	{
 		++RunCount;
 	}
-	if (Event == EHuePlaytestEvent::LevelStarted)
-	{
-		bHelpOpen = true; // a new level, a new pawn: its help panel starts open
-	}
 
 	// Per-board counters (the form's columns).
 	if (!BoardName.IsEmpty())
 	{
-		FBoardStats& S = StatsFor(Level, BoardName);
+		FBoardStats& S = StatsFor(Level, BoardName, bHelpOpenBefore);
 		if (S.FirstSeen < 0.0)
 		{
 			S.FirstSeen = Now;
@@ -187,11 +198,6 @@ void UHuePlaytestLog::Record(const UObject* WorldContext, EHuePlaytestEvent Even
 		case EHuePlaytestEvent::Collected:     ++S.Collected; break;
 		default: break;
 		}
-	}
-	// The panel's state follows every toggle (also one away from any board); a board's row took it when first seen.
-	if (Event == EHuePlaytestEvent::HelpOpened || Event == EHuePlaytestEvent::HelpClosed)
-	{
-		bHelpOpen = Event == EHuePlaytestEvent::HelpOpened;
 	}
 
 	EventLines.Add(FString::Printf(TEXT("%s,%s,%s,%s,%s,%d,%s"), *FormatClock(Now), *Field(FDateTime::Now().ToString(TEXT("%H:%M:%S"))),

@@ -33,6 +33,10 @@ public:
 	/** A validation or capture run (-HueSelfTest, -HueShot=) or automation tests: no cards, nothing waits for a player. */
 	static bool IsAutomatedRun();
 
+	/** Key colours still on their way to Board's receiver right now - travelling, or held back in a delay - whose way on
+	 *  ends at an open face of the receiver (a walk over the layout; a misrouted key does not count). Added to OutKeys. */
+	static void CollectPendingKeys(AHueBoard& Board, const UPulseSubsystem* PulseSim, TArray<EHueColor>& OutKeys);
+
 	// ---- Boards ---------------------------------------------------------------------------------------------
 	void RegisterBoard(AHueBoard* Board);
 	const TArray<TObjectPtr<AHueBoard>>& GetBoards() const { return Boards; }

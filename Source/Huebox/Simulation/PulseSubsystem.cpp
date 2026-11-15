@@ -574,6 +574,8 @@ void UPulseSubsystem::GetPulseSnapshots(TArray<FHuePulseSnapshot>& OutSnapshots)
 		FHuePulseSnapshot& Snapshot = OutSnapshots.AddDefaulted_GetRef();
 		Snapshot.CellPosition = FMath::Lerp(FVector2D(Pulse.FromCell), FVector2D(Pulse.Data.Cell), Alpha);
 		Snapshot.Color = Pulse.Data.Color;
+		Snapshot.FromCell = Pulse.FromCell;
+		Snapshot.Direction = Pulse.Data.Direction;
 	}
 }
 

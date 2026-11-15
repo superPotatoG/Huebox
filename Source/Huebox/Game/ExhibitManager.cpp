@@ -873,22 +873,13 @@ void AExhibitManager::HandleRunFailed(const FString& Reason)
 	EndReason = Reason;
 	SetState(EHueRunState::Ended);
 
-	// A key colour still held back in a delay is cleared with the run: the report needs to know it existed - a key that
-	// would have come too late is not a missing key. Only one whose way on really ends at an open face of the receiver
-	// counts (a misrouted key is a routing problem, not a timing one).
+	// A key colour still on its way - travelling, or held back in a delay - is cleared with the run: the report needs to
+	// know it existed (a key that would have come too late is not a missing key). Only one whose way on really ends at
+	// an open face of the receiver counts (a misrouted key is a routing problem, not a timing one).
 	PendingKeysAtEnd.Reset();
 	if (IsValid(Board))
 	{
-		AHueBoard& BoardRef = *Board;
-		Board->ForEachBlock([this, &BoardRef](APulseBlock& Block)
-		{
-			const AHueDelayBlock* Delay = Cast<AHueDelayBlock>(&Block);
-			if (Delay && Delay->IsHolding() && !HueColor::DrivesRig(Delay->GetHeldColor())
-				&& HueExhibitPrivate::WouldReachReceiver(BoardRef, Delay->GetCell(), Delay->GetFacing(), Delay->GetHeldColor()))
-			{
-				PendingKeysAtEnd.AddUnique(Delay->GetHeldColor());
-			}
-		});
+		CollectPendingKeys(*Board, Sim.Get(), PendingKeysAtEnd);
 	}
 
 	if (UPulseSubsystem* PulseSim = Sim.Get())
@@ -903,6 +894,32 @@ void AExhibitManager::HandleRunFailed(const FString& Reason)
 
 	PushFeedback(EHueFeedbackKind::Error, FString::Printf(TEXT("%s. Press R to reset."), *Reason), Board);
 	BuildRunReport(/*bCrashed*/ IsValid(Rig) && Rig->HasCrashed());
+}
+
+void AExhibitManager::CollectPendingKeys(AHueBoard& Board, const UPulseSubsystem* PulseSim, TArray<EHueColor>& OutKeys)
+{
+	// Travelling pulses (the simulation runs this board) and pulses held back in delays.
+	if (PulseSim && PulseSim->GetActiveBoard() == &Board)
+	{
+		TArray<FHuePulseSnapshot> Travelling;
+		PulseSim->GetPulseSnapshots(Travelling);
+		for (const FHuePulseSnapshot& Pulse : Travelling)
+		{
+			if (!HueColor::DrivesRig(Pulse.Color) && HueExhibitPrivate::WouldReachReceiver(Board, Pulse.FromCell, Pulse.Direction, Pulse.Color))
+			{
+				OutKeys.AddUnique(Pulse.Color);
+			}
+		}
+	}
+	Board.ForEachBlock([&Board, &OutKeys](APulseBlock& Block)
+	{
+		const AHueDelayBlock* Delay = Cast<AHueDelayBlock>(&Block);
+		if (Delay && Delay->IsHolding() && !HueColor::DrivesRig(Delay->GetHeldColor())
+			&& HueExhibitPrivate::WouldReachReceiver(Board, Delay->GetCell(), Delay->GetFacing(), Delay->GetHeldColor()))
+		{
+			OutKeys.AddUnique(Delay->GetHeldColor());
+		}
+	});
 }
 
 void AExhibitManager::RecordTraceSample()

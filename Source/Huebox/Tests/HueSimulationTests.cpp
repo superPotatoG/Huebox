@@ -3980,6 +3980,63 @@ bool FHueboxReportTimingAdviceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHueboxReportPendingKeysTest, "Huebox.Report.PendingKeys", HUEBOX_TEST_FLAGS)
+bool FHueboxReportPendingKeysTest::RunTest(const FString& Parameters)
+{
+	using namespace HueboxTests;
+
+	// What the exhibit manager hands the report when she runs into the glass: the keys still on their way to an open
+	// face of the receiver, held back in a delay or already travelling - never one that would be refused.
+	TArray<FHueBoardLayout> Layouts;
+	AHueTutorialBuilder::MakeDefaultTutorialLayouts(Layouts);
+	FHueTestWorld TestWorld;
+	UPulseSubsystem* Sim = TestWorld.GetSim();
+	UTEST_NOT_NULL(TEXT("Pulse subsystem"), Sim);
+	Sim->SetVisualsEnabled(false);
+	FTutorialFixture Fixture;
+	UTEST_TRUE(TEXT("Exercise 4 spawned"), SpawnTutorialBoard(*this, TestWorld, Layouts[3], Fixture));
+	AHueTutorialBuilder::InstallSolution(Fixture.Board, Layouts[3]);
+	AHueDelayBlock* Delay = Cast<AHueDelayBlock>(Fixture.Board->GetBlockAt(FIntPoint(4, 2)));
+	UTEST_NOT_NULL(TEXT("The yellow's delay"), Delay);
+	// The Y waits in the delay from 0.75 s to 4.00 s, then travels one cell into the receiver's south face (4.25 s).
+	Delay->SetDelaySeconds(3.25f);
+
+	auto Pending = [&Fixture, Sim]()
+	{
+		TArray<EHueColor> Keys;
+		AExhibitManager::CollectPendingKeys(*Fixture.Board, Sim, Keys);
+		return Keys;
+	};
+	auto Start = [&Fixture, Sim]()
+	{
+		Fixture.Board->ResetAllBlocks();
+		Fixture.Board->ResetObjectives();
+		Fixture.Rig->ResetRig();
+		return Sim->StartRun(Fixture.Board);
+	};
+
+	UTEST_TRUE(TEXT("Run started"), Start());
+	Sim->StepSimulation(3.9);
+	TestTrue(TEXT("3.90 s: the Y held in the delay is on its way"), Pending().Contains(EHueColor::Y));
+	Sim->StepSimulation(0.15);
+	TestTrue(TEXT("4.05 s: the Y released from the delay, travelling, is on its way"), Pending().Contains(EHueColor::Y));
+	Sim->StepSimulation(0.3);
+	TestFalse(TEXT("4.35 s: the Y has arrived - nothing on its way"), Pending().Contains(EHueColor::Y));
+	Sim->StopAndClear();
+
+	// The same Y heading for a closed face is not on its way (a routing problem, not a timing one).
+	const TArray<EHueDir> Faces = Fixture.Receiver->GetAcceptFaces();
+	Fixture.Receiver->SetAcceptFaces({ EHueDir::West });
+	UTEST_TRUE(TEXT("Run started, south face closed"), Start());
+	Sim->StepSimulation(3.9);
+	TestFalse(TEXT("Closed face: the held Y does not count"), Pending().Contains(EHueColor::Y));
+	Sim->StepSimulation(0.15);
+	TestFalse(TEXT("Closed face: the travelling Y does not count"), Pending().Contains(EHueColor::Y));
+	Sim->StopAndClear();
+	Fixture.Receiver->SetAcceptFaces(Faces);
+	return true;
+}
+
 // =============================================================================================================
 // Audio
 // =============================================================================================================

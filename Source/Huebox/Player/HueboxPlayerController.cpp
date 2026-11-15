@@ -411,9 +411,10 @@ void AHueboxPlayerController::SetPawnInputBlocked(bool bBlocked)
 		{
 			ControlledPawn->EnableInput(this);
 		}
-		// A key held when the menu opened is released while the pawn hears nothing: forget it both ways, so the build
-		// cursor neither repeats on its own nor swallows the next tap.
-		if (AHueBuilderPawn* Builder = Cast<AHueBuilderPawn>(ControlledPawn))
+		// A key held when the menu opened may be released while the pawn hears nothing: forget it when the input comes
+		// back, so the build cursor does not swallow the next tap (a key still held simply starts a fresh hold).
+		AHueBuilderPawn* Builder = Cast<AHueBuilderPawn>(ControlledPawn);
+		if (Builder && !bBlocked)
 		{
 			Builder->ResetHeldInput();
 		}

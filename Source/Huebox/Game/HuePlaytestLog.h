@@ -85,7 +85,8 @@ protected:
 		int32 Placed = 0;
 		int32 Collected = 0;
 	};
-	FBoardStats& StatsFor(const FString& Level, const FString& Board);
+	/** The row of Board (created on first use, noting whether the help panel was open then). */
+	FBoardStats& StatsFor(const FString& Level, const FString& Board, bool bHelpOpenNow);
 	/** Rewrites both files (with a byte-order mark, so a spreadsheet reads the boards' "·" as UTF-8). bFinal: the
 	 *  session ends - a file that still cannot be written goes to a "_unsaved" copy instead. */
 	void WriteFiles(bool bFinal = false);

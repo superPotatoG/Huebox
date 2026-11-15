@@ -249,6 +249,9 @@ struct FHuePulseSnapshot
 {
 	FVector2D CellPosition = FVector2D::ZeroVector;
 	EHueColor Color = EHueColor::B;
+	/** The cell it left and its direction: the next cell it reaches is FromCell + Direction. */
+	FIntPoint FromCell = FIntPoint::ZeroValue;
+	EHueDir Direction = EHueDir::East;
 };
 
 /** Snapshot of the reactive rig used to evaluate objectives (kept separate so objective logic is unit-testable). */

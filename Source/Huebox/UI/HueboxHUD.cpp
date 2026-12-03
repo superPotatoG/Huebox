@@ -451,6 +451,13 @@ namespace HueHUD
 		const TCHAR* Action;
 	};
 
+	// Esc only needs the warning inside the editor, where it also ends Play-In-Editor; a packaged game just pauses.
+#if WITH_EDITOR
+	#define HUE_PAUSE_HELP TEXT("Pause menu (Esc ends Play-In-Editor: use P)")
+#else
+	#define HUE_PAUSE_HELP TEXT("Pause menu")
+#endif
+
 	/** Sandbox (first person); mirrors the default bindings documented in UHueInputConfig. */
 	static const FBinding SandboxBindings[] =
 	{
@@ -465,7 +472,7 @@ namespace HueHUD
 		{ TEXT("Space"),      TEXT("Start / pause / resume the run of this board") },
 		{ TEXT("R"),          TEXT("Stop and reset the attempt (layout kept)") },
 		{ TEXT("H"),          TEXT("Toggle this help") },
-		{ TEXT("Esc / P"),    TEXT("Pause menu (Esc ends Play-In-Editor: use P)") },
+		{ TEXT("Esc / P"),    HUE_PAUSE_HELP },
 	};
 
 	/** Instruction Build view (UHueInputConfig::BuildContext). */
@@ -482,7 +489,7 @@ namespace HueHUD
 		{ TEXT("Tab / ]"),         TEXT("Next exercise") },
 		{ TEXT("["),               TEXT("Previous exercise") },
 		{ TEXT("H"),               TEXT("Toggle this help") },
-		{ TEXT("Esc / P"),         TEXT("Pause menu (Esc ends Play-In-Editor: use P)") },
+		{ TEXT("Esc / P"),         HUE_PAUSE_HELP },
 	};
 
 	/** Instruction Watch view (UHueInputConfig::WatchContext). */
@@ -492,7 +499,7 @@ namespace HueHUD
 		{ TEXT("R"),       TEXT("Stop, reset and go back to the build view") },
 		{ TEXT("Tab / ]"), TEXT("Next exercise (once the run is complete or ended)") },
 		{ TEXT("H"),       TEXT("Toggle this help") },
-		{ TEXT("Esc / P"), TEXT("Pause menu (Esc ends Play-In-Editor: use P)") },
+		{ TEXT("Esc / P"), HUE_PAUSE_HELP },
 	};
 
 	/** Watch view once the run is Complete / Ended: Space reruns the board (AExhibitManager::ToggleRun). */
@@ -502,7 +509,7 @@ namespace HueHUD
 		{ TEXT("R"),       TEXT("Reset and go back to the build view") },
 		{ TEXT("Tab / ]"), TEXT("Next exercise") },
 		{ TEXT("H"),       TEXT("Toggle this help") },
-		{ TEXT("Esc / P"), TEXT("Pause menu (Esc ends Play-In-Editor: use P)") },
+		{ TEXT("Esc / P"), HUE_PAUSE_HELP },
 	};
 
 	static const TCHAR* const BuildHelpFooter = TEXT("Modules come from this board's tray; collected blocks go back into it.");

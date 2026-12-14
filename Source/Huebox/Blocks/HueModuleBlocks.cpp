@@ -146,9 +146,9 @@ FString AHueColorShiftBlock::DescribeEffect() const
 		{
 			return FString::Printf(TEXT("%s -> no light"), *HueColor::LabelWithSlots(In));
 		}
-		return HueColor::IsPure(Out)
+		return Apply(In, Mask, Out) == EHueShiftOutcome::Passes
 			? FString::Printf(TEXT("%s -> %s"), *HueColor::LabelWithSlots(In), *HueColor::LabelWithSlots(Out))
-			: FString::Printf(TEXT("%s -> %s refused (mixed light)"), *HueColor::LabelWithSlots(In), *HueColor::LabelWithSlots(Out));
+			: FString::Printf(TEXT("%s -> %s refused (a mixed light leaves only as R, G or B)"), *HueColor::LabelWithSlots(In), *HueColor::LabelWithSlots(Out));
 	};
 	return FString::Printf(TEXT("flips %s: %s, %s"), *HueColor::DescribeFlip(Mask), *Example(EHueColor::A), *Example(EHueColor::B));
 }
@@ -160,7 +160,8 @@ EHueShiftOutcome AHueColorShiftBlock::Apply(EHueColor In, uint8 FlipMask, EHueCo
 	{
 		return EHueShiftOutcome::NoLight;
 	}
-	return HueColor::IsPure(OutColor) ? EHueShiftOutcome::Pure : EHueShiftOutcome::Mixed;
+	// A primary may become anything; a mixed light (C, Y, M, W) only a primary.
+	return HueColor::IsPure(In) || HueColor::IsPure(OutColor) ? EHueShiftOutcome::Passes : EHueShiftOutcome::Refused;
 }
 
 void AHueColorShiftBlock::RefreshVisuals()
@@ -185,15 +186,14 @@ EPulseResponse AHueColorShiftBlock::ReceivePulse(FPulseData& Pulse, UPulseSubsys
 	const uint8 Mask = GetFlipMask();
 	EHueColor After = Before;
 	const EHueShiftOutcome Outcome = Apply(Before, Mask, After);
-	if (Outcome != EHueShiftOutcome::Pure)
+	if (Outcome != EHueShiftOutcome::Passes)
 	{
-		// Nothing left, or a light of two or three parts: a shift only lets out R, G or B (mixed lights come from a
-		// mixer), so it cannot replace one.
+		// Nothing left, or a mixed light flipped into another mixed light: a mixed light only leaves as R, G or B.
 		const FString Why = Outcome == EHueShiftOutcome::NoLight
 			? FString::Printf(TEXT("%s flipped %s -> no part left, the light goes out"), *HueColor::LabelWithSlots(Before), *HueColor::DescribeFlip(Mask))
 			: Mask == 0
-				? FString::Printf(TEXT("%s stopped: this shift flips nothing yet and only lets out R, G or B - aim at it, Z / X"), *HueColor::LabelWithSlots(Before))
-				: FString::Printf(TEXT("%s flipped %s -> %s stopped: a shift only lets out R, G or B - lights of two or three parts come from a mixer"),
+				? FString::Printf(TEXT("%s stopped: this shift flips nothing yet, and a mixed light leaves only as R, G or B - aim at it, Z / X"), *HueColor::LabelWithSlots(Before))
+				: FString::Printf(TEXT("%s flipped %s -> %s stopped: a mixed light (C, Y, M, W) leaves a shift only as R, G or B"),
 					*HueColor::LabelWithSlots(Before), *HueColor::DescribeFlip(Mask), *HueColor::LabelWithSlots(After));
 		NoteOutput(FString::Printf(TEXT("no light (was %s)"), HueColor::Label(Before)));
 		Sim.Report(EHueFeedbackKind::Warning, FString::Printf(TEXT("%s: %s"), *DescribeBlock(), *Why), Cell);
@@ -228,7 +228,7 @@ void AHueColorShiftBlock::GetPorts(TArray<FHuePort>& OutPorts) const
 
 FString AHueColorShiftBlock::GetRuleText() const
 {
-	return FString::Printf(TEXT("Flips the parts you choose (Z / X): a chosen part the light has goes out, a missing one comes in; the other parts stay. Only a pure light leaves it (R, G or B) - Y, M, C and W are mixed. Now it %s. One-way: accepts pulses travelling %s."),
+	return FString::Printf(TEXT("Flips the parts you choose (Z / X): a chosen part the light has goes out, a missing one comes in; the other parts stay. R, G or B may become any colour; a mixed light (C, Y, M, W) leaves only as R, G or B. Now it %s. One-way: accepts pulses travelling %s."),
 		*DescribeEffect(), HueDir::ToString(Facing));
 }
 

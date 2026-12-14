@@ -1292,8 +1292,10 @@ bool FHueboxSimColorShiftTest::RunTest(const FString& Parameters)
 		{ TEXT("C flipped B only: G"), EHueColor::B, Blue, EHueDir::East, true, EHueColor::G },
 		{ TEXT("R flipped R B: B"), EHueColor::A, Red | Blue, EHueDir::East, true, EHueColor::V },
 		{ TEXT("A new shift flips nothing: R passes"), EHueColor::A, 0, EHueDir::East, true, EHueColor::A },
-		// Only pure lights leave a shift: W, Y, M and C need a mixer.
-		{ TEXT("R flipped G B: W refused"), EHueColor::A, Green | Blue, EHueDir::East, false, EHueColor::N },
+		// A primary may become any colour; a mixed light (C, Y, M, W) only R, G or B.
+		{ TEXT("R flipped G B: W"), EHueColor::A, Green | Blue, EHueDir::East, true, EHueColor::N },
+		{ TEXT("G flipped R: Y"), EHueColor::G, Red, EHueDir::East, true, EHueColor::Y },
+		{ TEXT("W flipped G B: R"), EHueColor::N, Green | Blue, EHueDir::East, true, EHueColor::A },
 		{ TEXT("C flipped R: W refused"), EHueColor::B, Red, EHueDir::East, false, EHueColor::N },
 		{ TEXT("C flipped R B: Y refused"), EHueColor::B, Red | Blue, EHueDir::East, false, EHueColor::N },
 		{ TEXT("A new shift flips nothing: C refused"), EHueColor::B, 0, EHueDir::East, false, EHueColor::N },

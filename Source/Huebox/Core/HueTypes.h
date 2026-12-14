@@ -336,7 +336,7 @@ namespace HueColor
 	HUEBOX_API FString DescribeFlip(uint8 FlipMask);
 	/** Number of primary parts (W 3, C / Y / M 2, R / G / B 1). */
 	HUEBOX_API int32 PartCount(EHueColor Color);
-	/** One part only (R, G, B): the only lights a colour shift lets out - lights of two or three parts are mixed. */
+	/** One part only (R, G, B), a primary. A colour shift flips a primary into anything, a mixed light only into one. */
 	HUEBOX_API bool IsPure(EHueColor Color);
 	/** A, B and N move the dancer; every other colour is a key that triggers her move for that colour. */
 	HUEBOX_API bool DrivesRig(EHueColor Color);

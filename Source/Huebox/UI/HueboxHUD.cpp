@@ -1684,7 +1684,8 @@ void AHueboxHUD::DrawLightKey()
 	TArray<HueHUD::FLine> Lines;
 	HueHUD::AddLine(Lines, TEXT("Mix: the parts add up   R + C = W   R + G = Y"), HueHUD::TextColor);
 	HueHUD::AddLine(Lines, TEXT("   a part on both sides fails (R + R, R + Y)"), HueHUD::DimColor);
-	HueHUD::AddLine(Lines, TEXT("Shift: flips the parts you set (Z/X), lets out only R, G or B"), HueHUD::TextColor);
+	HueHUD::AddLine(Lines, TEXT("Shift: flips the parts you set (Z/X)"), HueHUD::TextColor);
+	HueHUD::AddLine(Lines, TEXT("   R, G, B -> any colour    C, Y, M, W -> only R, G or B"), HueHUD::TextColor);
 	HueHUD::AddLine(Lines, TEXT("   flip RGB  C[-GB] -> R[R--]    flip B  C[-GB] -> G[-G-]"), HueHUD::DimColor);
 	HueHUD::AddLine(Lines, TEXT("Her partner is red:"), HueHUD::TextColor);
 	HueHUD::AddLine(Lines, TEXT("   R  pushed away (same colour)"), HueColor::ToLinear(EHueColor::A));

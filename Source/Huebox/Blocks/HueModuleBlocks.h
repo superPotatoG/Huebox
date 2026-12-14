@@ -29,14 +29,14 @@ public:
 /** What a colour shift does with one light. */
 enum class EHueShiftOutcome : uint8
 {
-	Pure,		// one part left (R, G or B): it leaves the shift
-	Mixed,		// two or three parts: refused - mixed lights only come from a mixer
+	Passes,		// the flipped light leaves the shift
+	Refused,	// a mixed light (C, Y, M, W) flipped into another mixed light: only R, G or B may come out of it
 	NoLight,	// no part left: the light goes out
 };
 
 /**
- * Colour-shift block: one-way along Facing, preserves direction. Only a pure light (one part) leaves it, so it never
- * replaces a mixer. The player chooses which primary parts it flips
+ * Colour-shift block: one-way along Facing, preserves direction. A primary light (R, G, B) may be flipped into any
+ * colour; a mixed light (C, Y, M, W) only leaves as a primary - it cannot be turned into another mixed light. The player chooses which primary parts it flips
  * (Z / X walk the eight choices): a flipped part the light has goes out, a missing one comes in (HueColor::Flip).
  * Flipping all three is the complement (R <-> C, G <-> M, Y <-> B); a light left without any part goes out.
  * A newly placed shift flips nothing until it is set; layouts set theirs explicitly (FHueBlockSpec::ShiftMask).
@@ -62,9 +62,9 @@ public:
 	void SetFlipMask(uint8 NewMask);
 	/** Z / X: the next / previous of the eight choices (nothing, R, G, R G, B, R B, G B, R G B), wrapping. */
 	void CycleFlipMask(int32 Steps);
-	/** What it does now, e.g. "flips R G B: R[R--] -> C[-GB] refused (mixed light), C[-GB] -> R[R--]". */
+	/** What it does now, e.g. "flips R: R[R--] -> no light, C[-GB] -> W[RGB] refused (a mixed light leaves only as R, G or B)". */
 	FString DescribeEffect() const;
-	/** The rule on one light: OutColor is the flipped colour (Pure / Mixed). */
+	/** The rule on one light: OutColor is the flipped colour (Passes / Refused). */
 	static EHueShiftOutcome Apply(EHueColor In, uint8 FlipMask, EHueColor& OutColor);
 
 protected:

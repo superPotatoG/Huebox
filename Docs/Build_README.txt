@@ -22,7 +22,7 @@ Build view (Levels 1 and 2)
   Q / E                   rotate
   Z / X                   delay -/+ 0.25 s (hold Shift: 1 s), or which parts (R G B)
                           a colour shift flips - a new shift flips nothing until set;
-                          a shift only lets out R, G or B (Y, M, C, W are mixed)
+                          R, G, B may become any colour; C, Y, M, W leave only as R, G or B
   Wheel, 1-6              select tray slot
   Space                   run the board (the view moves to the stage)
   R                       stop and reset (your layout is kept)

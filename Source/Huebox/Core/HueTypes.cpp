@@ -214,9 +214,57 @@ EHueColor HueColor::Shift(EHueColor Color)
 	return FromMask(ToMask(Color) ^ (Red | Green | Blue), Complement) ? Complement : EHueColor::N;
 }
 
+bool HueColor::Flip(EHueColor Color, uint8 FlipMask, EHueColor& OutColor)
+{
+	return FromMask(ToMask(Color) ^ (FlipMask & (Red | Green | Blue)), OutColor);
+}
+
+FString HueColor::DescribeFlip(uint8 FlipMask)
+{
+	TArray<FString, TInlineAllocator<3>> Parts;
+	if (FlipMask & Red)
+	{
+		Parts.Add(TEXT("R"));
+	}
+	if (FlipMask & Green)
+	{
+		Parts.Add(TEXT("G"));
+	}
+	if (FlipMask & Blue)
+	{
+		Parts.Add(TEXT("B"));
+	}
+	return Parts.Num() > 0 ? FString::Join(Parts, TEXT(" ")) : FString(TEXT("nothing"));
+}
+
 bool HueColor::DrivesRig(EHueColor Color)
 {
 	return Color == EHueColor::A || Color == EHueColor::B || Color == EHueColor::N;
+}
+
+// ---- HueObjectives --------------------------------------------------------------------------------------------
+
+bool HueObjectives::WantedColor(const FHueObjective& Objective, EHueColor& OutColor)
+{
+	switch (Objective.Type)
+	{
+	case EHueObjectiveType::ReceiverColor:
+	case EHueObjectiveType::BreakBoard:
+		OutColor = Objective.Color;
+		return true;
+	case EHueObjectiveType::LeaveStart:
+	case EHueObjectiveType::PassFarMarker:
+		OutColor = EHueColor::A; // R: her partner's colour pushes her away
+		return true;
+	case EHueObjectiveType::ReturnBelow:
+		OutColor = EHueColor::B; // C: pulls her back
+		return true;
+	case EHueObjectiveType::StopInZone:
+		OutColor = EHueColor::N; // W: push and pull at once brake her
+		return true;
+	default:
+		return false;
+	}
 }
 
 // ---- HueModule ------------------------------------------------------------------------------------------------

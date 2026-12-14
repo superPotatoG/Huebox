@@ -82,6 +82,11 @@ public:
 
 	/** Colour currently held (N after reset). */
 	EHueColor GetCurrentColor() const { return CurrentColor; }
+	/** A motion colour has reached it this attempt (before that it holds no light of its own: N is only the default). */
+	bool HasReceivedLight() const { return bHasLight; }
+	/** The tile's text: the colour the board's current objective wants, with "?" until it holds it (a key colour keeps
+	 *  its "?" - it is a move, not a state); without objectives the colour it holds, or "-" before any light. */
+	FString MakeLabel() const;
 
 	/** Every colour actually delivered to the rig during this attempt (logical seconds): applied motion colours and
 	 *  key moves, in delivery order. Cleared on reset. */
@@ -105,6 +110,7 @@ protected:
 	TObjectPtr<AReactiveRig> Rig;
 
 	EHueColor CurrentColor = EHueColor::N;
+	bool bHasLight = false;
 
 	/** Motion colours received during the current logical time step. */
 	TArray<EHueColor, TInlineAllocator<4>> PendingColors;

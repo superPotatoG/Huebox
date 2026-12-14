@@ -1276,20 +1276,27 @@ bool FHueboxSimColorShiftTest::RunTest(const FString& Parameters)
 	Sim->SetVisualsEnabled(false);
 
 	// S(0,2) East -> C(2,2) -> R(4,2): the receiver sees the shifted colour at 1.00 s (direction preserved).
+	using namespace HueColor;
 	struct FShiftCase
 	{
 		const TCHAR* Name;
 		EHueColor SourceColor;
+		uint8 FlipMask;
 		EHueDir ShiftFacing;
 		bool bPasses;
 		EHueColor Expected;
 	};
 	const FShiftCase Cases[] =
 	{
-		{ TEXT("B through a colour shift"), EHueColor::B, EHueDir::East, true, EHueColor::A },
-		{ TEXT("N through a colour shift"), EHueColor::N, EHueDir::East, true, EHueColor::N },
-		{ TEXT("Colour shift facing against the pulse"), EHueColor::B, EHueDir::West, false, EHueColor::N },
+		{ TEXT("C flipped R G B (the complement)"), EHueColor::B, Red | Green | Blue, EHueDir::East, true, EHueColor::A },
+		{ TEXT("C flipped B only: G"), EHueColor::B, Blue, EHueDir::East, true, EHueColor::G },
+		{ TEXT("R flipped G B: W"), EHueColor::A, Green | Blue, EHueDir::East, true, EHueColor::N },
+		{ TEXT("A new shift flips nothing: C passes"), EHueColor::B, 0, EHueDir::East, true, EHueColor::B },
+		{ TEXT("W flipped R G B: no light left"), EHueColor::N, Red | Green | Blue, EHueDir::East, false, EHueColor::N },
+		{ TEXT("Colour shift facing against the pulse"), EHueColor::B, Red | Green | Blue, EHueDir::West, false, EHueColor::N },
 	};
+
+	TestEqual(TEXT("A newly placed shift flips nothing"), static_cast<int32>(GetDefault<AHueColorShiftBlock>()->GetFlipMask()), 0);
 
 	int32 BoardIndex = 0;
 	for (const FShiftCase& Case : Cases)
@@ -1298,6 +1305,10 @@ bool FHueboxSimColorShiftTest::RunTest(const FString& Parameters)
 		AHueSourceBlock* Source = Board ? AddSource(*this, Board, FIntPoint(0, 2), EHueDir::East, Case.SourceColor) : nullptr;
 		AHueColorShiftBlock* Shift = Board ? AddBlock<AHueColorShiftBlock>(*this, Board, FIntPoint(2, 2), Case.ShiftFacing) : nullptr;
 		AHueReceiverBlock* Receiver = Board ? AddReceiver(*this, Board, FIntPoint(4, 2), { EHueDir::West }) : nullptr;
+		if (Shift)
+		{
+			Shift->SetFlipMask(Case.FlipMask);
+		}
 		if (!TestTrue(FString::Printf(TEXT("%s: scenario built"), Case.Name), Source != nullptr && Shift != nullptr && Receiver != nullptr)
 			|| !TestTrue(FString::Printf(TEXT("%s: run started"), Case.Name), StartBoardRun(Sim, Board)))
 		{
@@ -1312,13 +1323,72 @@ bool FHueboxSimColorShiftTest::RunTest(const FString& Parameters)
 		}
 		else
 		{
-			// One-way module: entry against Facing is blocked with feedback at the block's cell.
+			// One-way module blocked, or the light went out in it: nothing arrives, with a warning at the block's cell.
 			ExpectHistory(*this, Case.Name, Receiver->GetAppliedHistory(), {});
 			TestNotNull(FString::Printf(TEXT("%s: blocked-entry warning at (2,2). Log: %s"), Case.Name, *DescribeFeedback(Sim->GetRunFeedbackLog())),
 				FindFeedbackAt(Sim->GetRunFeedbackLog(), EHueFeedbackKind::Warning, FIntPoint(2, 2)));
 			TestEqual(FString::Printf(TEXT("%s: pulse consumed"), Case.Name), Sim->GetTravelingPulseCount(), 0);
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHueboxWantedColorTest, "Huebox.Rules.WantedColorAndShiftParts", HUEBOX_TEST_FLAGS)
+bool FHueboxWantedColorTest::RunTest(const FString& Parameters)
+{
+	using namespace HueboxTests;
+
+	// Every objective names one colour: its own, R for a push, C for a pull back, W for a stop.
+	auto Wanted = [](EHueObjectiveType Type, EHueColor Own = EHueColor::Y)
+	{
+		FHueObjective Objective;
+		Objective.Type = Type;
+		Objective.Color = Own;
+		EHueColor Out = EHueColor::V;
+		return HueObjectives::WantedColor(Objective, Out) ? Out : EHueColor::V;
+	};
+	TestTrue(TEXT("Receiver colour: its own"), Wanted(EHueObjectiveType::ReceiverColor, EHueColor::A) == EHueColor::A);
+	TestTrue(TEXT("Leave the start: R"), Wanted(EHueObjectiveType::LeaveStart) == EHueColor::A);
+	TestTrue(TEXT("Pass a marker: R"), Wanted(EHueObjectiveType::PassFarMarker) == EHueColor::A);
+	TestTrue(TEXT("Pulled back: C"), Wanted(EHueObjectiveType::ReturnBelow) == EHueColor::B);
+	TestTrue(TEXT("Stop: W"), Wanted(EHueObjectiveType::StopInZone) == EHueColor::N);
+	TestTrue(TEXT("Coloured board: its colour"), Wanted(EHueObjectiveType::BreakBoard, EHueColor::Y) == EHueColor::Y);
+
+	// Z / X walk all eight flip choices and wrap.
+	FHueTestWorld TestWorld;
+	UPulseSubsystem* Sim = TestWorld.GetSim();
+	UTEST_NOT_NULL(TEXT("Pulse subsystem"), Sim);
+	Sim->SetVisualsEnabled(false);
+	AHueBoard* Board = TestWorld.SpawnBoard(FVector::ZeroVector, FIntPoint(6, 6));
+	UTEST_NOT_NULL(TEXT("Board"), Board);
+	AHueColorShiftBlock* Shift = AddBlock<AHueColorShiftBlock>(*this, Board, FIntPoint(2, 2), EHueDir::East);
+	UTEST_NOT_NULL(TEXT("Shift"), Shift);
+	Shift->CycleFlipMask(+1);
+	TestEqual(TEXT("X from nothing: R"), static_cast<int32>(Shift->GetFlipMask()), static_cast<int32>(HueColor::Red));
+	Shift->CycleFlipMask(-2);
+	TestEqual(TEXT("Z twice wraps to R G B"), static_cast<int32>(Shift->GetFlipMask()), 7);
+	Shift->CycleFlipMask(+1);
+	TestEqual(TEXT("X past R G B wraps to nothing"), static_cast<int32>(Shift->GetFlipMask()), 0);
+	Shift->SetFlipMask(HueColor::Red | HueColor::Green | HueColor::Blue);
+
+	// The receiver shows what the current objective wants (not a W it does not hold), and drops the "?" once it holds it.
+	AHueSourceBlock* Source = AddSource(*this, Board, FIntPoint(0, 2), EHueDir::East, EHueColor::B);
+	AHueReceiverBlock* Receiver = AddReceiver(*this, Board, FIntPoint(4, 2), { EHueDir::West });
+	UTEST_TRUE(TEXT("Route built"), Source && Receiver);
+	TestEqual(TEXT("No objectives, no light: '-'"), Receiver->MakeLabel(), FString(TEXT("-")));
+	FHueObjective TurnsR;
+	TurnsR.Type = EHueObjectiveType::ReceiverColor;
+	TurnsR.Color = EHueColor::A;
+	FHueObjective Back;
+	Back.Type = EHueObjectiveType::ReturnBelow;
+	Board->SetObjectives({ TurnsR, Back });
+	TestEqual(TEXT("Before the run it asks for R"), Receiver->MakeLabel(), FString(TEXT("R?")));
+	TestFalse(TEXT("No light held yet"), Receiver->HasReceivedLight());
+	UTEST_TRUE(TEXT("Run started"), StartBoardRun(Sim, Board));
+	FSimClock Clock(Sim);
+	Clock.AdvanceTo(1.5);
+	TestTrue(TEXT("The shifted R arrived"), Receiver->HasReceivedLight() && Receiver->GetCurrentColor() == EHueColor::A);
+	TestEqual(TEXT("Holding the wanted R: no '?'"), Receiver->MakeLabel(), FString(TEXT("R")));
 	return true;
 }
 
@@ -1832,7 +1902,12 @@ bool FHueboxSimOpsLimitTest::RunTest(const FString& Parameters)
 		for (int32 Step = 0; Step < Width - 2; ++Step)
 		{
 			const int32 X = bEastbound ? 1 + Step : Width - 2 - Step;
-			bBuilt &= AddBlock<AHueColorShiftBlock>(*this, Board, FIntPoint(X, Row), RowDir) != nullptr;
+			AHueColorShiftBlock* RowShift = AddBlock<AHueColorShiftBlock>(*this, Board, FIntPoint(X, Row), RowDir);
+			if (RowShift)
+			{
+				RowShift->SetFlipMask(HueColor::Red | HueColor::Green | HueColor::Blue);
+			}
+			bBuilt &= RowShift != nullptr;
 			++PathBlocks;
 		}
 		if (Row < Height - 1)

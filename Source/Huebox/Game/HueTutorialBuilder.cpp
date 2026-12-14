@@ -331,7 +331,9 @@ void AHueTutorialBuilder::MakeDefaultTutorialLayouts(TArray<FHueBoardLayout>& Ou
 		FHueBoardLayout& Layout = OutLayouts.Add_GetRef(MakeLayout(0,
 			TEXT("1 \u00B7 Route a Signal"),
 			TEXT("The source fires one C pulse (cyan) to the right, but a barrier blocks the way. {Supply}, route the pulse up ")
-			TEXT("and around, and shift it to R (red): her partner is red, and the same colour pushes the dancer away.")));
+			TEXT("and around, and turn it into R (red) - the receiver shows R? until it gets it: her partner is red, and the ")
+			TEXT("same colour pushes the dancer away. A shift flips the parts you choose (aim at it, Z/X): which flips make ")
+			TEXT("C[-GB] into R[R--]?")));
 
 		Layout.Blocks = {
 			MakeSource(0, 4, EHueDir::East, EHueColor::B),
@@ -365,10 +367,10 @@ void AHueTutorialBuilder::MakeDefaultTutorialLayouts(TArray<FHueBoardLayout>& Ou
 	{
 		FHueBoardLayout& Layout = OutLayouts.Add_GetRef(MakeLayout(1,
 			TEXT("2 \u00B7 Change Motion"),
-			TEXT("Two routes are ready. Route 1 shifts C into R (push: her partner's colour). Route 2 is a delayed C (pull: ")
-			TEXT("not her partner's colour). Try each alone by ")
+			TEXT("Two routes are ready. Route 1 shifts C into R (push: her partner's colour; the shift flips R G B). Route 2 ")
+			TEXT("is a delayed C (pull: not her partner's colour). Try each alone by ")
 			TEXT("collecting a block, then run both: point at the delay block and press Z/X so the pull arrives later. ")
-			TEXT("Same-time arrivals cancel out.")));
+			TEXT("Same-time arrivals cancel out. (A shift placed again starts flipping nothing: Z/X sets it.)")));
 
 		// Route 1: A reaches R (West face) at 1.25 s. Route 2: B reaches R (South face) at 0.75 s + delay, so the
 		// default 0.5 s delay collides with the A on purpose (same-time conflict).
@@ -836,6 +838,10 @@ APulseBlock* AHueTutorialBuilder::SpawnBlockFromSpec(AHueBoard* Board, const FHu
 	else if (AHueDelayBlock* DelayBlock = Cast<AHueDelayBlock>(Block))
 	{
 		DelayBlock->SetDelaySeconds(Spec.DelaySeconds);
+	}
+	else if (AHueColorShiftBlock* ShiftBlock = Cast<AHueColorShiftBlock>(Block))
+	{
+		ShiftBlock->SetFlipMask(static_cast<uint8>(FMath::Clamp(Spec.ShiftMask, 0, 7)));
 	}
 	else if (AHueBrickBlock* Brick = Cast<AHueBrickBlock>(Block))
 	{

@@ -89,7 +89,15 @@ namespace HueExhibitPrivate
 				{
 					return false;
 				}
-				Color = Block->IsA<AHueColorShiftBlock>() ? HueColor::Shift(Color) : Color;
+				if (const AHueColorShiftBlock* Shift = Cast<AHueColorShiftBlock>(Block))
+				{
+					EHueColor Shifted = Color;
+					if (!HueColor::Flip(Color, Shift->GetFlipMask(), Shifted))
+					{
+						return false; // the light goes out there
+					}
+					Color = Shifted;
+				}
 				continue;
 			}
 			if (const AHueBrickBlock* Brick = Cast<AHueBrickBlock>(Block); Brick && Brick->IsBroken())

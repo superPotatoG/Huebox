@@ -496,10 +496,30 @@ void UHueBuildToolComponent::AdjustTargetDelay(int32 Steps, bool bCoarse)
 		return;
 	}
 
+	// A colour shift: Z / X walk the parts it flips.
+	if (AHueColorShiftBlock* Shift = Cast<AHueColorShiftBlock>(TargetBlock))
+	{
+		if (!Shift->IsRemovable())
+		{
+			ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("This shift is part of the exercise and stays as it is: it %s"),
+				*Shift->DescribeEffect()));
+			return;
+		}
+		if (!IsEditingAllowed())
+		{
+			ShowMessage(EHueFeedbackKind::Warning, HueBuildToolText::ResetBeforeEditing);
+			return;
+		}
+		Shift->CycleFlipMask(Steps);
+		UHueAudioSubsystem::Play(this, EHueCue::DelayTick, 1.f, 0.8f + 0.05f * Shift->GetFlipMask());
+		ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("Shift %s"), *Shift->DescribeEffect()));
+		return;
+	}
+
 	AHueDelayBlock* Delay = Cast<AHueDelayBlock>(TargetBlock);
 	if (!Delay)
 	{
-		ShowMessage(EHueFeedbackKind::Info, TEXT("Aim at a delay block to change its delay (Z / X)"));
+		ShowMessage(EHueFeedbackKind::Info, TEXT("Aim at a delay (Z / X: its time) or a colour shift (Z / X: the parts it flips)"));
 		return;
 	}
 	if (!IsEditingAllowed())

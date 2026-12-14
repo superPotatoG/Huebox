@@ -326,8 +326,25 @@ namespace HueColor
 	/** Colour-shift rule: the complementary colour, every primary slot flipped (shown R <-> C, G <-> M, Y <-> B);
 	 *  W passes unchanged. */
 	HUEBOX_API EHueColor Shift(EHueColor Color);
+	/**
+	 * Colour-shift rule with the parts the player chose (FlipMask = Red | Green | Blue bits): each chosen part is
+	 * flipped - the light loses it if it has it, gains it if not; the other parts stay. Returns false when no part is
+	 * left (no light: the pulse goes out). FlipMask 0 passes the colour unchanged.
+	 */
+	HUEBOX_API bool Flip(EHueColor Color, uint8 FlipMask, EHueColor& OutColor);
+	/** "R G B", "G B", "R", ... for a flip mask ("nothing" for 0). */
+	HUEBOX_API FString DescribeFlip(uint8 FlipMask);
 	/** A, B and N move the dancer; every other colour is a key that triggers her move for that colour. */
 	HUEBOX_API bool DrivesRig(EHueColor Color);
+}
+
+namespace HueObjectives
+{
+	/**
+	 * The colour the receiver has to deliver for Objective: its own colour (receiver colour, a coloured board), R for
+	 * a push (leave the start, pass a marker), C for a pull back, W for a stop. False for none.
+	 */
+	HUEBOX_API bool WantedColor(const FHueObjective& Objective, EHueColor& OutColor);
 }
 
 namespace HueModule

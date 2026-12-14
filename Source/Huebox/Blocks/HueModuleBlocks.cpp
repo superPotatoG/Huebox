@@ -116,12 +116,50 @@ AHueColorShiftBlock::AHueColorShiftBlock()
 	BlockDisplayName = TEXT("Colour shift");
 	TileArt = EHueTileArt::Shift;
 	BaseColor = TileWoodColor();
-	SetLabelText(FString(), TileLabelColor());
+	SetLabelText(TEXT("?"), TileLabelColor());
 }
 
 FLinearColor AHueColorShiftBlock::GetArtGlowColor() const
 {
 	return FLinearColor(1.2f, 1.2f, 1.2f);
+}
+
+void AHueColorShiftBlock::SetFlipMask(uint8 NewMask)
+{
+	FlipMask = NewMask & (HueColor::Red | HueColor::Green | HueColor::Blue);
+	RefreshVisuals();
+}
+
+void AHueColorShiftBlock::CycleFlipMask(int32 Steps)
+{
+	SetFlipMask(static_cast<uint8>(((FlipMask + Steps) % 8 + 8) % 8));
+}
+
+FString AHueColorShiftBlock::DescribeEffect() const
+{
+	const uint8 Mask = GetFlipMask();
+	if (Mask == 0)
+	{
+		return TEXT("flips nothing yet - light passes unchanged (Z / X choose the parts)");
+	}
+	// The two colours the sources send, as examples of the rule.
+	auto Example = [Mask](EHueColor In)
+	{
+		EHueColor Out = In;
+		return HueColor::Flip(In, Mask, Out)
+			? FString::Printf(TEXT("%s -> %s"), *HueColor::LabelWithSlots(In), *HueColor::LabelWithSlots(Out))
+			: FString::Printf(TEXT("%s -> no light"), *HueColor::LabelWithSlots(In));
+	};
+	return FString::Printf(TEXT("flips %s: %s, %s"), *HueColor::DescribeFlip(Mask), *Example(EHueColor::A), *Example(EHueColor::B));
+}
+
+void AHueColorShiftBlock::RefreshVisuals()
+{
+	BaseColor = TileWoodColor();
+	// Short so it stays large on the taiji: the parts it flips ("RGB", "GB", "R"), "?" until set.
+	LabelString = GetFlipMask() == 0 ? FString(TEXT("?")) : HueColor::DescribeFlip(GetFlipMask()).Replace(TEXT(" "), TEXT(""));
+	LabelColor = TileLabelColor();
+	Super::RefreshVisuals();
 }
 
 EPulseResponse AHueColorShiftBlock::ReceivePulse(FPulseData& Pulse, UPulseSubsystem& Sim)
@@ -134,14 +172,26 @@ EPulseResponse AHueColorShiftBlock::ReceivePulse(FPulseData& Pulse, UPulseSubsys
 
 	NoteInput(Pulse, Sim);
 	const EHueColor Before = Pulse.Color;
-	Pulse.Color = HueColor::Shift(Pulse.Color); // direction preserved
+	const uint8 Mask = GetFlipMask();
+	EHueColor After = Before;
+	if (!HueColor::Flip(Before, Mask, After))
+	{
+		// Every part it had was flipped out and none came in.
+		NoteOutput(FString::Printf(TEXT("no light (was %s)"), HueColor::Label(Before)));
+		Sim.Report(EHueFeedbackKind::Warning, FString::Printf(TEXT("%s: %s flipped %s -> no part left, the light goes out"),
+			*DescribeBlock(), *HueColor::LabelWithSlots(Before), *HueColor::DescribeFlip(Mask)), Cell);
+		FlashBlocked(Facing);
+		return EPulseResponse::Consumed;
+	}
+
+	Pulse.Color = After; // direction preserved
 	NoteOutput(FString::Printf(TEXT("%s (was %s)"),
 		*FormatOutput(Pulse.Color, Pulse.Direction, Sim.GetSimTimeMs()), HueColor::Label(Before)));
-	// Spelled out in primary slots, so the rule shows itself: every slot flips (C[-GB] -> R[R--]).
-	Sim.Report(EHueFeedbackKind::Info, Pulse.Color == Before
-		? FString::Printf(TEXT("%s: %s passes unchanged (white has no opposite)"), *DescribeBlock(), *HueColor::LabelWithSlots(Before))
-		: FString::Printf(TEXT("%s: %s -> %s (every slot flipped)"), *DescribeBlock(),
-			*HueColor::LabelWithSlots(Before), *HueColor::LabelWithSlots(Pulse.Color)),
+	// Spelled out in primary slots, so the rule shows itself (C[-GB] flipped R G B -> R[R--]).
+	Sim.Report(EHueFeedbackKind::Info, Mask == 0
+		? FString::Printf(TEXT("%s: %s passes unchanged - this shift flips nothing yet (aim at it, Z / X)"), *DescribeBlock(), *HueColor::LabelWithSlots(Before))
+		: FString::Printf(TEXT("%s: %s -> %s (flipped %s)"), *DescribeBlock(),
+			*HueColor::LabelWithSlots(Before), *HueColor::LabelWithSlots(Pulse.Color), *HueColor::DescribeFlip(Mask)),
 		Cell);
 	return EPulseResponse::Continue;
 }
@@ -161,13 +211,13 @@ void AHueColorShiftBlock::GetPorts(TArray<FHuePort>& OutPorts) const
 
 FString AHueColorShiftBlock::GetRuleText() const
 {
-	return FString::Printf(TEXT("Flips every primary slot: the parts the light has go out, the missing ones come in. R[R--] <-> C[-GB], G[-G-] <-> M[R-B], Y[RG-] <-> B[--B]; W[RGB] passes unchanged. One-way: accepts pulses travelling %s."),
-		HueDir::ToString(Facing));
+	return FString::Printf(TEXT("Flips the parts you choose (Z / X): a chosen part the light has goes out, a missing one comes in; the other parts stay. Now it %s. One-way: accepts pulses travelling %s."),
+		*DescribeEffect(), HueDir::ToString(Facing));
 }
 
 FString AHueColorShiftBlock::GetStateText() const
 {
-	return Super::GetStateText();
+	return FString::Printf(TEXT("Flips %s | %s"), *HueColor::DescribeFlip(GetFlipMask()), *Super::GetStateText());
 }
 
 // =============================================================================================================

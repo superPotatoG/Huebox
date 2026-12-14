@@ -650,6 +650,24 @@ void AHueBoard::ResetObjectives()
 {
 	CurrentObjective = 0;
 	HoldTimer = 0.f;
+	RefreshReceiverVisuals();
+}
+
+bool AHueBoard::GetWantedColor(EHueColor& OutColor) const
+{
+	return Objectives.IsValidIndex(CurrentObjective) && HueObjectives::WantedColor(Objectives[CurrentObjective], OutColor);
+}
+
+void AHueBoard::RefreshReceiverVisuals()
+{
+	// The receiver shows the colour the current objective wants: it changes whenever an objective is reached.
+	ForEachBlock([](APulseBlock& Block)
+	{
+		if (Block.IsA<AHueReceiverBlock>())
+		{
+			Block.RefreshVisuals();
+		}
+	});
 }
 
 void AHueBoard::TickObjectives(float DeltaSeconds)
@@ -672,6 +690,10 @@ void AHueBoard::TickObjectives(float DeltaSeconds)
 
 	const int32 Before = CurrentObjective;
 	EvaluateObjectives(Sample, DeltaSeconds);
+	if (CurrentObjective != Before)
+	{
+		RefreshReceiverVisuals();
+	}
 
 	if (Sample.bKeyAction)
 	{

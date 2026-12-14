@@ -64,6 +64,11 @@ struct FHueBlockSpec
 	/** Brick only: the one colour that breaks it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Layout")
 	EHueColor BrickColor = EHueColor::B;
+
+	/** Colour shift only: the parts it flips (Red 1 | Green 2 | Blue 4). Layout shifts flip all three unless set;
+	 *  a shift the player places starts with none. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Layout", meta = (ClampMin = "0", ClampMax = "7"))
+	int32 ShiftMask = 7;
 };
 
 /** A stack of modules lying next to the board (the exercise's supply tray). */

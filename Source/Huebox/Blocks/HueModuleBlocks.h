@@ -26,8 +26,12 @@ public:
 	bool TryTurn(EHueDir TravelDir, EHueDir& OutExitDir) const;
 };
 
-/** Colour-shift block: one-way along Facing. Turns a colour into its complement (A <-> B, G <-> M, Y <-> V), passes N
- *  unchanged, preserves direction. */
+/**
+ * Colour-shift block: one-way along Facing, preserves direction. The player chooses which primary parts it flips
+ * (Z / X walk the eight choices): a flipped part the light has goes out, a missing one comes in (HueColor::Flip).
+ * Flipping all three is the complement (R <-> C, G <-> M, Y <-> B); a light left without any part goes out.
+ * A newly placed shift flips nothing until it is set; layouts set theirs explicitly (FHueBlockSpec::ShiftMask).
+ */
 UCLASS()
 class HUEBOX_API AHueColorShiftBlock : public APulseBlock
 {
@@ -40,8 +44,21 @@ public:
 	virtual void GetPorts(TArray<FHuePort>& OutPorts) const override;
 	virtual FString GetRuleText() const override;
 	virtual FString GetStateText() const override;
+	virtual void RefreshVisuals() override;
 	/** The taiji's red and cyan as drawn. */
 	virtual FLinearColor GetArtGlowColor() const override;
+
+	/** Red | Green | Blue bits of the parts it flips (0..7). */
+	uint8 GetFlipMask() const { return static_cast<uint8>(FlipMask); }
+	void SetFlipMask(uint8 NewMask);
+	/** Z / X: the next / previous of the eight choices (nothing, R, G, R G, B, R B, G B, R G B), wrapping. */
+	void CycleFlipMask(int32 Steps);
+	/** What it does now, e.g. "flips G B: R[R--] -> W[RGB], C[-GB] -> no light". */
+	FString DescribeEffect() const;
+
+protected:
+	UPROPERTY(EditAnywhere, Category = "Hue|Shift", meta = (ClampMin = "0", ClampMax = "7"))
+	int32 FlipMask = 0;
 };
 
 /**

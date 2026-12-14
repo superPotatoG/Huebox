@@ -2,6 +2,7 @@
 
 #include "Audio/HueAudio.h"
 #include "Game/HuePlaytestLog.h"
+#include "Grid/HueBoard.h"
 #include "Rig/ReactiveRig.h"
 #include "Simulation/PulseSubsystem.h"
 
@@ -157,12 +158,38 @@ AHueReceiverBlock::AHueReceiverBlock()
 	// A round carved window; its panes glow in the colour it holds (N = white), the letter in the middle.
 	TileArt = EHueTileArt::Receiver;
 	BaseColor = TileWoodColor();
-	SetLabelText(HueColor::Label(CurrentColor), TileLabelColor());
+	SetLabelText(TEXT("-"), TileLabelColor());
 }
 
 FLinearColor AHueReceiverBlock::GetArtGlowColor() const
 {
-	return HueColor::ToLinear(CurrentColor) * 1.4f;
+	// Holding a light: the panes show it. Before that they are tinted faintly with the colour wanted next, so the
+	// tile reads "needs R" - never a white glow it does not hold (that read as "this wants W").
+	if (bHasLight)
+	{
+		return HueColor::ToLinear(CurrentColor) * 1.4f;
+	}
+	EHueColor Wanted = EHueColor::N;
+	const AHueBoard* OwnerBoard = GetBoard();
+	return OwnerBoard && OwnerBoard->GetWantedColor(Wanted)
+		? HueColor::ToLinear(Wanted) * 0.55f
+		: LampGlowColor() * 0.35f;
+}
+
+FString AHueReceiverBlock::MakeLabel() const
+{
+	const AHueBoard* OwnerBoard = GetBoard();
+	EHueColor Wanted = EHueColor::N;
+	if (OwnerBoard && OwnerBoard->GetWantedColor(Wanted))
+	{
+		const bool bHeld = bHasLight && CurrentColor == Wanted && HueColor::DrivesRig(Wanted);
+		return FString(HueColor::Label(Wanted)) + (bHeld ? TEXT("") : TEXT("?"));
+	}
+	if (OwnerBoard && OwnerBoard->AreObjectivesComplete())
+	{
+		return TEXT("OK");
+	}
+	return bHasLight ? FString(HueColor::Label(CurrentColor)) : FString(TEXT("-"));
 }
 
 EPulseResponse AHueReceiverBlock::ReceivePulse(FPulseData& Pulse, UPulseSubsystem& Sim)
@@ -270,6 +297,7 @@ void AHueReceiverBlock::ResolveMotionGroup(UPulseSubsystem& Sim)
 
 	const EHueColor NewColor = Distinct[0];
 	CurrentColor = NewColor;
+	bHasLight = true;
 
 	FHueColorEvent Event;
 	Event.TimeSeconds = static_cast<float>(TimeSeconds);
@@ -292,6 +320,7 @@ void AHueReceiverBlock::ResolveMotionGroup(UPulseSubsystem& Sim)
 void AHueReceiverBlock::ResetBlock()
 {
 	CurrentColor = EHueColor::N;
+	bHasLight = false;
 	PendingColors.Reset();
 	PendingKeyColors.Reset();
 	PendingTimeMs = 0;
@@ -314,20 +343,31 @@ void AHueReceiverBlock::GetPorts(TArray<FHuePort>& OutPorts) const
 
 FString AHueReceiverBlock::GetRuleText() const
 {
-	return FString::Printf(TEXT("Gives the dancer its colour. Her partner is red: R (same colour) pushes her away, C (not red) pulls her back, W (red + cyan at once) brakes; any other colour makes her do its move where she is. Accepts pulses through: %s. Different R / C / W at the same moment cancel."),
+	// What it needs comes first: the big letter on the tile is that colour, "?" until it holds it.
+	FString Wanted;
+	EHueColor WantedColor = EHueColor::N;
+	const AHueBoard* OwnerBoard = GetBoard();
+	if (OwnerBoard && OwnerBoard->GetWantedColor(WantedColor))
+	{
+		const TArray<FHueObjective>& Objectives = OwnerBoard->GetObjectives();
+		const int32 Index = OwnerBoard->GetCurrentObjectiveIndex();
+		Wanted = FString::Printf(TEXT("Needs %s next (%s) - for \"%s\". "), *HueColor::LabelWithSlots(WantedColor),
+			HueColor::MotionMeaning(WantedColor), Objectives.IsValidIndex(Index) ? *Objectives[Index].Description : TEXT(""));
+	}
+	return Wanted + FString::Printf(TEXT("Gives the dancer its colour. Her partner is red: R (same colour) pushes her away, C (not red) pulls her back, W (red + cyan at once) brakes; any other colour makes her do its move where she is. Accepts pulses through: %s. Different R / C / W at the same moment cancel."),
 		*DescribeAcceptFaces());
 }
 
 FString AHueReceiverBlock::GetStateText() const
 {
 	return FString::Printf(TEXT("Holding %s | applied %d | conflicts %d | %s"),
-		HueColor::Label(CurrentColor), AppliedHistory.Num(), ConflictCount, *Super::GetStateText());
+		bHasLight ? HueColor::Label(CurrentColor) : TEXT("no light yet"), AppliedHistory.Num(), ConflictCount, *Super::GetStateText());
 }
 
 void AHueReceiverBlock::RefreshVisuals()
 {
 	BaseColor = TileWoodColor();
-	LabelString = HueColor::Label(CurrentColor);
+	LabelString = MakeLabel();
 	LabelColor = TileLabelColor();
 	Super::RefreshVisuals();
 }

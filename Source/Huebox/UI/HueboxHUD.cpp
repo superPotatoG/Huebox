@@ -465,7 +465,7 @@ namespace HueHUD
 		{ TEXT("Mouse"),      TEXT("Look") },
 		{ TEXT("Left mouse"), TEXT("Collect pickup / collect block / place module") },
 		{ TEXT("Q / E"),      TEXT("Rotate target block or preview -90 / +90") },
-		{ TEXT("Z / X"),      TEXT("Delay -/+ 0.25 s (Shift: 1 s), or the colour of a source / brick") },
+		{ TEXT("Z / X"),      TEXT("Delay -/+ 0.25 s (Shift: 1 s), parts a shift flips, colour of a source / brick") },
 		{ TEXT("Wheel, 1-8"), TEXT("Select hotbar slot") },
 		{ TEXT("G"),          TEXT("Drop one selected module") },
 		{ TEXT("K"),          TEXT("Next performer skin") },
@@ -486,7 +486,7 @@ namespace HueHUD
 		{ TEXT("Left mouse"),      TEXT("Place the selected module / collect the block") },
 		{ TEXT("Right mouse"),     TEXT("Collect the block back into the tray") },
 		{ TEXT("Q / E"),           TEXT("Rotate the block or the placement preview -90 / +90") },
-		{ TEXT("Z / X"),           TEXT("Delay of the delay block -/+ 0.25 s (Shift: 1 s)") },
+		{ TEXT("Z / X"),           TEXT("Delay -/+ 0.25 s (Shift: 1 s), or the parts a shift flips") },
 		{ TEXT("Wheel, 1-6"),      TEXT("Select tray slot") },
 		{ TEXT("Space"),           TEXT("Run this exercise (the view moves to the stage)") },
 		{ TEXT("R"),               TEXT("Stop and reset the attempt (layout kept)") },
@@ -526,7 +526,7 @@ namespace HueHUD
 		{ TEXT("LMB"),        TEXT("place/collect") },
 		{ TEXT("RMB"),        TEXT("collect") },
 		{ TEXT("Q/E"),        TEXT("rotate") },
-		{ TEXT("Z/X"),        TEXT("delay") },
+		{ TEXT("Z/X"),        TEXT("delay / flip") },
 		{ TEXT("Space"),      TEXT("run") },
 		{ TEXT("R"),          TEXT("reset") },
 		{ TEXT("Tab"),        TEXT("next exercise") },
@@ -908,13 +908,17 @@ void AHueboxHUD::DrawBoardPanel(const APawn* Pawn, AExhibitManager* Manager, EHu
 		for (int32 Index = 0; Index < Objectives.Num(); ++Index)
 		{
 			const FHueObjective& Objective = Objectives[Index];
+			// The colour each step needs, the same letter the receiver shows while it is the current one.
+			EHueColor Wanted = EHueColor::N;
+			const FString Needs = HueObjectives::WantedColor(Objective, Wanted)
+				? FString::Printf(TEXT("(%s) "), HueColor::Label(Wanted)) : FString();
 			if (Index < Current)
 			{
-				HueHUD::AddWrapped(*this, Lines, TEXT("[x] ") + Objective.Description, HueHUD::GoodColor, ContentWidth, S);
+				HueHUD::AddWrapped(*this, Lines, TEXT("[x] ") + Needs + Objective.Description, HueHUD::GoodColor, ContentWidth, S);
 			}
 			else if (Index == Current)
 			{
-				FString Text = TEXT("[>] ") + Objective.Description;
+				FString Text = TEXT("[>] ") + Needs + Objective.Description;
 				if (Objective.Type == EHueObjectiveType::StopInZone)
 				{
 					Text += FString::Printf(TEXT(" (hold %.1f/%.1f s)"), Board->GetHoldProgress(), Objective.HoldSeconds);
@@ -928,7 +932,7 @@ void AHueboxHUD::DrawBoardPanel(const APawn* Pawn, AExhibitManager* Manager, EHu
 			}
 			else
 			{
-				HueHUD::AddWrapped(*this, Lines, TEXT("[ ] ") + Objective.Description, HueHUD::DimColor, ContentWidth, S);
+				HueHUD::AddWrapped(*this, Lines, TEXT("[ ] ") + Needs + Objective.Description, HueHUD::DimColor, ContentWidth, S);
 			}
 		}
 	}
@@ -1272,6 +1276,12 @@ void AHueboxHUD::DrawTargetPanel(const UHueBuildToolComponent* Tool, EHudContext
 					AHueDelayBlock::MaxDelay, AHueDelayBlock::DelayStep, AHueDelayBlock::DelayStep * AHueDelayBlock::CoarseSteps)
 				: FString::Printf(TEXT("Delay %.2f s"), Delay->GetDelaySeconds()), HueHUD::TextColor);
 		}
+		else if (const AHueColorShiftBlock* Shift = Cast<AHueColorShiftBlock>(Block); Shift && Shift->IsRemovable())
+		{
+			HueHUD::AddLine(Lines, bCanEdit
+				? FString::Printf(TEXT("Flips %s    Z / X: other parts"), *HueColor::DescribeFlip(Shift->GetFlipMask()))
+				: FString::Printf(TEXT("Flips %s"), *HueColor::DescribeFlip(Shift->GetFlipMask())), HueHUD::TextColor);
+		}
 
 		if (Block->IsRemovable())
 		{
@@ -1356,6 +1366,10 @@ void AHueboxHUD::DrawBuildPrompt(const UHueBuildToolComponent* Tool, APawn* Pawn
 				if (Block->IsA<AHueDelayBlock>())
 				{
 					Prompt += TEXT("   |   Z/X  Delay");
+				}
+				else if (Block->IsA<AHueColorShiftBlock>())
+				{
+					Prompt += TEXT("   |   Z/X  Parts it flips");
 				}
 				Color = HueHUD::AmberColor;
 			}
@@ -1670,7 +1684,8 @@ void AHueboxHUD::DrawLightKey()
 	TArray<HueHUD::FLine> Lines;
 	HueHUD::AddLine(Lines, TEXT("Mix: the parts add up   R + C = W   R + G = Y"), HueHUD::TextColor);
 	HueHUD::AddLine(Lines, TEXT("   a part on both sides fails (R + R, R + Y)"), HueHUD::DimColor);
-	HueHUD::AddLine(Lines, TEXT("Shift: every part flips   C[-GB] -> R[R--]"), HueHUD::TextColor);
+	HueHUD::AddLine(Lines, TEXT("Shift: flips the parts you set (Z/X)"), HueHUD::TextColor);
+	HueHUD::AddLine(Lines, TEXT("   flip RGB  C[-GB] -> R[R--]    flip B  C[-GB] -> G[-G-]"), HueHUD::DimColor);
 	HueHUD::AddLine(Lines, TEXT("Her partner is red:"), HueHUD::TextColor);
 	HueHUD::AddLine(Lines, TEXT("   R  pushed away (same colour)"), HueColor::ToLinear(EHueColor::A));
 	HueHUD::AddLine(Lines, TEXT("   C  pulled back (not red)"), HueColor::ToLinear(EHueColor::B));

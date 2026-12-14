@@ -85,6 +85,11 @@ public:
 	static bool StepObjectives(const TArray<FHueObjective>& InObjectives, const FHueRigSample& Sample, float DeltaSeconds,
 		int32& InOutCurrent, float& InOutHoldTimer);
 	bool AreObjectivesComplete() const { return Objectives.Num() > 0 && CurrentObjective >= Objectives.Num(); }
+	/** The colour the receiver has to deliver next (HueObjectives::WantedColor of the current objective); false when
+	 *  there are no objectives left (or none at all, as in the sandbox). */
+	bool GetWantedColor(EHueColor& OutColor) const;
+	/** Redraws the receivers (their label shows the wanted colour). */
+	void RefreshReceiverVisuals();
 	int32 GetCurrentObjectiveIndex() const { return CurrentObjective; }
 	float GetHoldProgress() const { return HoldTimer; }
 

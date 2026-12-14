@@ -20,7 +20,8 @@ Build view (Levels 1 and 2)
   Left mouse              place the selected module / collect a block
   Right mouse             collect a block back into the tray
   Q / E                   rotate
-  Z / X                   delay -/+ 0.25 s (hold Shift: 1 s)
+  Z / X                   delay -/+ 0.25 s (hold Shift: 1 s), or which parts (R G B)
+                          a colour shift flips - a new shift flips nothing until set
   Wheel, 1-6              select tray slot
   Space                   run the board (the view moves to the stage)
   R                       stop and reset (your layout is kept)
@@ -30,7 +31,7 @@ Build view (Levels 1 and 2)
 
 Sandbox (first person)
   WASD + mouse            walk and look
-  Left mouse              place / collect      Q / E  rotate      Z / X  delay or colour
+  Left mouse              place / collect      Q / E  rotate      Z / X  delay, shift parts or colour
   F                       fly on / off (no collision; W flies where you look)
   T                       top view of the board on / off (WASD pans, build as usual)
   - / =                   board width -1 / +1   (3 to 24 cells)

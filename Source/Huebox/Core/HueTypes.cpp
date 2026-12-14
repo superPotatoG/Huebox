@@ -237,6 +237,16 @@ FString HueColor::DescribeFlip(uint8 FlipMask)
 	return Parts.Num() > 0 ? FString::Join(Parts, TEXT(" ")) : FString(TEXT("nothing"));
 }
 
+int32 HueColor::PartCount(EHueColor Color)
+{
+	return FMath::CountBits(static_cast<uint64>(ToMask(Color)));
+}
+
+bool HueColor::IsPure(EHueColor Color)
+{
+	return PartCount(Color) == 1;
+}
+
 bool HueColor::DrivesRig(EHueColor Color)
 {
 	return Color == EHueColor::A || Color == EHueColor::B || Color == EHueColor::N;

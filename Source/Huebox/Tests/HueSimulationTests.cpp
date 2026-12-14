@@ -1290,8 +1290,13 @@ bool FHueboxSimColorShiftTest::RunTest(const FString& Parameters)
 	{
 		{ TEXT("C flipped R G B (the complement)"), EHueColor::B, Red | Green | Blue, EHueDir::East, true, EHueColor::A },
 		{ TEXT("C flipped B only: G"), EHueColor::B, Blue, EHueDir::East, true, EHueColor::G },
-		{ TEXT("R flipped G B: W"), EHueColor::A, Green | Blue, EHueDir::East, true, EHueColor::N },
-		{ TEXT("A new shift flips nothing: C passes"), EHueColor::B, 0, EHueDir::East, true, EHueColor::B },
+		{ TEXT("R flipped R B: B"), EHueColor::A, Red | Blue, EHueDir::East, true, EHueColor::V },
+		{ TEXT("A new shift flips nothing: R passes"), EHueColor::A, 0, EHueDir::East, true, EHueColor::A },
+		// Only pure lights leave a shift: W, Y, M and C need a mixer.
+		{ TEXT("R flipped G B: W refused"), EHueColor::A, Green | Blue, EHueDir::East, false, EHueColor::N },
+		{ TEXT("C flipped R: W refused"), EHueColor::B, Red, EHueDir::East, false, EHueColor::N },
+		{ TEXT("C flipped R B: Y refused"), EHueColor::B, Red | Blue, EHueDir::East, false, EHueColor::N },
+		{ TEXT("A new shift flips nothing: C refused"), EHueColor::B, 0, EHueDir::East, false, EHueColor::N },
 		{ TEXT("W flipped R G B: no light left"), EHueColor::N, Red | Green | Blue, EHueDir::East, false, EHueColor::N },
 		{ TEXT("Colour shift facing against the pulse"), EHueColor::B, Red | Green | Blue, EHueDir::West, false, EHueColor::N },
 	};
@@ -1886,7 +1891,8 @@ bool FHueboxSimOpsLimitTest::RunTest(const FString& Parameters)
 	AHueBoard* Board = TestWorld.SpawnBoard(FVector::ZeroVector, FIntPoint(Width, Height));
 	UTEST_NOT_NULL(TEXT("Board"), Board);
 
-	bool bBuilt = AddSource(*this, Board, FIntPoint(0, 0), EHueDir::East, EHueColor::B) != nullptr;
+	// R flipped R G -> G, G flipped R G -> R: every step a pure light, so no shift refuses it.
+	bool bBuilt = AddSource(*this, Board, FIntPoint(0, 0), EHueDir::East, EHueColor::A) != nullptr;
 	int32 PathBlocks = 0;
 	for (int32 Row = 0; Row < Height; ++Row)
 	{
@@ -1905,7 +1911,7 @@ bool FHueboxSimOpsLimitTest::RunTest(const FString& Parameters)
 			AHueColorShiftBlock* RowShift = AddBlock<AHueColorShiftBlock>(*this, Board, FIntPoint(X, Row), RowDir);
 			if (RowShift)
 			{
-				RowShift->SetFlipMask(HueColor::Red | HueColor::Green | HueColor::Blue);
+				RowShift->SetFlipMask(HueColor::Red | HueColor::Green);
 			}
 			bBuilt &= RowShift != nullptr;
 			++PathBlocks;

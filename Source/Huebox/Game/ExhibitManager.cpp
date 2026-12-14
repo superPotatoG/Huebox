@@ -92,9 +92,9 @@ namespace HueExhibitPrivate
 				if (const AHueColorShiftBlock* Shift = Cast<AHueColorShiftBlock>(Block))
 				{
 					EHueColor Shifted = Color;
-					if (!HueColor::Flip(Color, Shift->GetFlipMask(), Shifted))
+					if (AHueColorShiftBlock::Apply(Color, Shift->GetFlipMask(), Shifted) != EHueShiftOutcome::Pure)
 					{
-						return false; // the light goes out there
+						return false; // the light goes out there, or is refused (mixed)
 					}
 					Color = Shifted;
 				}

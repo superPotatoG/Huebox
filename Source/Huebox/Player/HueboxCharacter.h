@@ -14,6 +14,18 @@ class APlayerController;
 class UDamageType;
 struct FInputActionValue;
 
+/** How the sandbox maker moves and looks. */
+UENUM()
+enum class EHueSandboxView : uint8
+{
+	/** First person on foot (default). */
+	Walk,
+	/** Ghost flight: no collision, no gravity, W/S fly where the camera looks (F). */
+	Fly,
+	/** Straight down onto the board from a height that fits all of it; WASD pans, the mouse does not look (T). */
+	TopDown
+};
+
 /**
  * The maker in Sandbox mode (-HueSandbox / ?HueMode=Sandbox): a first-person pawn (no visible body, GDD 5) that
  * walks around the workbench with WASD. All construction rules live in UHueBuildToolComponent: every tick the
@@ -48,6 +60,19 @@ public:
 	/** Short message on the HUD (fell out, nothing to drop, ...). Forwarded to the exhibit feedback log by the tool. */
 	void ShowMessage(EHueFeedbackKind Kind, const FString& Message);
 
+	// ---- Sandbox views and board size ---------------------------------------------------------------------------
+	EHueSandboxView GetViewMode() const { return ViewMode; }
+	/** Switches the view. Leaving the top view returns to where it was entered from (place, look and Walk/Fly). */
+	void SetViewMode(EHueSandboxView NewMode);
+	/** Grows / shrinks the board the maker is at by Delta cells (X = width, Y = depth), within the sandbox limits.
+	 *  Only on the free-building map and while editing is allowed; blocks left outside are removed. */
+	bool ResizeBoard(FIntPoint Delta);
+	/** The board the maker is at (or the level's only board), for the size readout and resizing. */
+	AHueBoard* GetBoardForSandboxTools() const;
+
+	static constexpr int32 MinSandboxBoardSize = 3;
+	static constexpr int32 MaxSandboxBoardSize = 24;
+
 	/** Max interaction distance from the camera (cm). */
 	UPROPERTY(EditAnywhere, Category = "Hue|Interaction")
 	float InteractRange = 900.f;
@@ -74,6 +99,12 @@ protected:
 	void HandlePauseMenu();
 	/** K: every rig of the level wears the next available skin. */
 	void HandleCycleSkin();
+	void HandleToggleFly();
+	void HandleToggleTopView();
+	void HandleResizeBoard(const FInputActionValue& Value);
+
+	/** Places the maker above the board's centre, high enough for the whole board to fit the view, looking down. */
+	void PlaceTopDownCamera();
 
 	void EnsureInputConfig();
 	void AddMappingContext();
@@ -100,6 +131,12 @@ protected:
 
 	bool bShowHelp = true;
 	bool bMappingAdded = false;
+
+	EHueSandboxView ViewMode = EHueSandboxView::Walk;
+	/** Where the top view was entered from (restored when it is left). */
+	EHueSandboxView ViewBeforeTopDown = EHueSandboxView::Walk;
+	FVector LocationBeforeTopDown = FVector::ZeroVector;
+	FRotator RotationBeforeTopDown = FRotator::ZeroRotator;
 
 private:
 	/** Removes the mapping context from the controller it was added to (unpossess / EndPlay). */

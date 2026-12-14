@@ -679,7 +679,8 @@ void AHueTutorialBuilder::MakeSandboxLayouts(TArray<FHueBoardLayout>& OutLayouts
 	FHueBoardLayout& Layout = OutLayouts.Add_GetRef(MakeLayout(0,
 		TEXT("Sandbox"),
 		TEXT("Free building: every block is unlimited, sources and receivers too. LMB places / collects, Q/E rotates, ")
-		TEXT("Z/X sets a delay or a source / brick colour, K changes the performer's skin. Space runs, R resets.")));
+		TEXT("Z/X sets a delay or a source / brick colour, K changes the performer's skin. Space runs, R resets. ")
+		TEXT("F flies, T looks down on the board, - = and [ ] resize it.")));
 	Layout.GridSize = FIntPoint(10, 10);
 	Layout.TrackLength = 1400.f;
 

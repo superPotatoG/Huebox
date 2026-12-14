@@ -2,7 +2,10 @@
 
 #include "Audio/HueAudio.h"
 #include "Core/HueTypes.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Widgets/SWindow.h"
 #include "Engine/LocalPlayer.h"
 #include "TimerManager.h"
 #include "Widgets/SViewport.h"
@@ -285,21 +288,74 @@ void AHueboxPlayerController::DismissCard()
 
 // ---- Menus --------------------------------------------------------------------------------------------------
 
+bool AHueboxPlayerController::IsGameWindowed()
+{
+	// The live window first (Alt+Enter changes it without going through the settings), the saved setting otherwise.
+	if (GEngine && GEngine->GameViewport)
+	{
+		const TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow();
+		if (Window.IsValid())
+		{
+			return Window->GetWindowMode() == EWindowMode::Windowed;
+		}
+	}
+	const UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	return Settings && Settings->GetFullscreenMode() == EWindowMode::Windowed;
+}
+
+bool AHueboxPlayerController::ToggleWindowMode()
+{
+	UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	// In the editor the game shares the editor's window: only the packaged / standalone game switches.
+	if (!Settings || GIsEditor)
+	{
+		return false;
+	}
+
+	const FIntPoint Desktop = Settings->GetDesktopResolution();
+	if (IsGameWindowed())
+	{
+		Settings->SetFullscreenMode(EWindowMode::WindowedFullscreen);
+		Settings->SetScreenResolution(Desktop);
+	}
+	else
+	{
+		// A 16:9 window of three quarters of the desktop width (and never taller than 85 % of it).
+		int32 Width = FMath::RoundToInt(Desktop.X * 0.75f);
+		int32 Height = FMath::RoundToInt(Width * 9.f / 16.f);
+		if (Height > Desktop.Y * 0.85f)
+		{
+			Height = FMath::RoundToInt(Desktop.Y * 0.85f);
+			Width = FMath::RoundToInt(Height * 16.f / 9.f);
+		}
+		Settings->SetFullscreenMode(EWindowMode::Windowed);
+		Settings->SetScreenResolution(FIntPoint(FMath::Max(Width, 640), FMath::Max(Height, 360)));
+	}
+	Settings->ApplyResolutionSettings(/*bCheckForCommandLineOverrides*/ false);
+	Settings->SaveSettings();
+	return true;
+}
+
 void AHueboxPlayerController::GetMenuItemsFor(EHueMenu InMenu, TArray<FHueMenuItem>& OutItems)
 {
 	OutItems.Reset();
+	const FHueMenuItem WindowItem = IsGameWindowed()
+		? FHueMenuItem{ TEXT("Display: window"), TEXT("Switch to fullscreen (Alt+Enter also works)."), EHueMenuAction::ToggleWindowMode }
+		: FHueMenuItem{ TEXT("Display: fullscreen"), TEXT("Switch to a window (Alt+Enter also works)."), EHueMenuAction::ToggleWindowMode };
 	switch (InMenu)
 	{
 	case EHueMenu::Main:
 		OutItems.Add({ TEXT("Level 1 · The Prototype Table"), TEXT("Four short exercises: routing, push and pull, a stop, a colour key."), EHueMenuAction::OpenTutorial });
 		OutItems.Add({ TEXT("Level 2 · The Exhibition Box"), TEXT("A rehearsal, then the whole performance from one activation."), EHueMenuAction::OpenExhibit });
 		OutItems.Add({ TEXT("Sandbox"), TEXT("Free building in first person: every block, unlimited, any skin."), EHueMenuAction::OpenSandbox });
+		OutItems.Add(WindowItem);
 		OutItems.Add({ TEXT("Credits"), TEXT("Who made it, and how."), EHueMenuAction::ShowCredits });
 		OutItems.Add({ TEXT("Quit"), TEXT("Close the game."), EHueMenuAction::Quit });
 		break;
 	case EHueMenu::Pause:
 		OutItems.Add({ TEXT("Resume"), TEXT("Back to the level (Esc / P)."), EHueMenuAction::Resume });
 		OutItems.Add({ TEXT("Restart level"), TEXT("Starts this level again - every block you placed is cleared."), EHueMenuAction::RestartLevel });
+		OutItems.Add(WindowItem);
 		OutItems.Add({ TEXT("Main menu"), TEXT("Leave this level for the title screen."), EHueMenuAction::MainMenu });
 		OutItems.Add({ TEXT("Quit"), TEXT("Close the game."), EHueMenuAction::Quit });
 		break;
@@ -488,6 +544,15 @@ void AHueboxPlayerController::ActivateMenuItem(int32 Index)
 		break;
 	case EHueMenuAction::ShowCredits:
 		ShowCard(FHueCard::MakeCredits());
+		break;
+	case EHueMenuAction::ToggleWindowMode:
+		// The menu stays open (its label now names the new mode); the cursor and input mode are re-applied for the
+		// resized viewport.
+		if (!ToggleWindowMode())
+		{
+			UE_LOG(LogHuebox, Log, TEXT("Display mode is only switched in the packaged / standalone game (Alt+Enter in PIE)"));
+		}
+		ApplyCurrentInputMode();
 		break;
 	case EHueMenuAction::Quit:
 		CloseMenu();

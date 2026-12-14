@@ -193,6 +193,30 @@ void AHueBoard::SetGridSize(FIntPoint InSize)
 	RebuildGridVisuals();
 }
 
+int32 AHueBoard::ResizeGrid(FIntPoint InSize)
+{
+	const FIntPoint NewSize(
+		FMath::Clamp(InSize.X, 1, HueBoardPrivate::MaxGridDimension),
+		FMath::Clamp(InSize.Y, 1, HueBoardPrivate::MaxGridDimension));
+
+	TArray<APulseBlock*, TInlineAllocator<16>> Outside;
+	for (const TPair<FIntPoint, TObjectPtr<APulseBlock>>& Pair : Occupancy)
+	{
+		const bool bFits = Pair.Key.X < NewSize.X && Pair.Key.Y < NewSize.Y;
+		if (!bFits && IsValid(Pair.Value))
+		{
+			Outside.Add(Pair.Value.Get());
+		}
+	}
+	for (APulseBlock* Block : Outside)
+	{
+		RemoveBlock(Block);
+	}
+
+	SetGridSize(NewSize);
+	return Outside.Num();
+}
+
 bool AHueBoard::IsInside(FIntPoint Cell) const
 {
 	return Cell.X >= 0 && Cell.Y >= 0 && Cell.X < GridSize.X && Cell.Y < GridSize.Y;

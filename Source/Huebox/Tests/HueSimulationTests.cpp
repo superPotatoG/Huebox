@@ -49,6 +49,7 @@
 #include "Player/HueInteractable.h"
 #include "Player/HueInventoryComponent.h"
 #include "Player/HueModulePickup.h"
+#include "Player/HueboxCharacter.h"
 #include "Player/HueboxPlayerController.h"
 #include "Rig/HueShadowPuppet.h"
 #include "Rig/ReactiveRig.h"
@@ -3339,9 +3340,9 @@ bool FHueboxMenuItemsTest::RunTest(const FString& Parameters)
 	};
 
 	const TArray<EHueMenuAction> Main = Actions(EHueMenu::Main);
-	TestTrue(TEXT("Title screen: both levels, the sandbox, the credits and quit, in that order"),
+	TestTrue(TEXT("Title screen: both levels, the sandbox, display mode, the credits and quit, in that order"),
 		Main == TArray<EHueMenuAction>({ EHueMenuAction::OpenTutorial, EHueMenuAction::OpenExhibit, EHueMenuAction::OpenSandbox,
-			EHueMenuAction::ShowCredits, EHueMenuAction::Quit }));
+			EHueMenuAction::ToggleWindowMode, EHueMenuAction::ShowCredits, EHueMenuAction::Quit }));
 	TestEqual(TEXT("A card's entries are its own, not a fixed list"), Actions(EHueMenu::Card).Num(), 0);
 
 	// The level flow: Level 1 ends by leading on to Level 2; Level 2 opens with the commission and ends with the credits;
@@ -3368,8 +3369,10 @@ bool FHueboxMenuItemsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The credits close and lead to the title screen"),
 		CardActions(Credits).Contains(EHueMenuAction::DismissCard) && CardActions(Credits).Contains(EHueMenuAction::MainMenu));
 	const TArray<EHueMenuAction> Pause = Actions(EHueMenu::Pause);
-	TestTrue(TEXT("Pause menu: resume, restart, main menu, quit"),
-		Pause == TArray<EHueMenuAction>({ EHueMenuAction::Resume, EHueMenuAction::RestartLevel, EHueMenuAction::MainMenu, EHueMenuAction::Quit }));
+	TestTrue(TEXT("Pause menu: resume, restart, display mode, main menu, quit"),
+		Pause == TArray<EHueMenuAction>({ EHueMenuAction::Resume, EHueMenuAction::RestartLevel, EHueMenuAction::ToggleWindowMode,
+			EHueMenuAction::MainMenu, EHueMenuAction::Quit }));
+	TestFalse(TEXT("The editor never switches its own window from the game menu"), AHueboxPlayerController::ToggleWindowMode());
 	TestEqual(TEXT("No menu: no entries"), Actions(EHueMenu::None).Num(), 0);
 
 	TArray<FHueMenuItem> Items;
@@ -3378,6 +3381,48 @@ bool FHueboxMenuItemsTest::RunTest(const FString& Parameters)
 	{
 		TestFalse(FString::Printf(TEXT("'%s' has a label and a hint"), *Item.Label), Item.Label.IsEmpty() || Item.Hint.IsEmpty());
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHueboxSandboxResizeTest, "Huebox.Sandbox.ResizeBoard", HUEBOX_TEST_FLAGS)
+bool FHueboxSandboxResizeTest::RunTest(const FString& Parameters)
+{
+	using namespace HueboxTests;
+
+	FHueTestWorld TestWorld;
+	UPulseSubsystem* Sim = TestWorld.GetSim();
+	UTEST_NOT_NULL(TEXT("Pulse subsystem"), Sim);
+	Sim->SetVisualsEnabled(false);
+
+	AHueBoard* Board = TestWorld.SpawnBoard(FVector::ZeroVector, FIntPoint(10, 10));
+	UTEST_NOT_NULL(TEXT("Board"), Board);
+	AHueSourceBlock* Kept = AddSource(*this, Board, FIntPoint(1, 1), EHueDir::East, EHueColor::B);
+	AHueSourceBlock* East = AddSource(*this, Board, FIntPoint(9, 2), EHueDir::East, EHueColor::B);
+	AHueSourceBlock* North = AddSource(*this, Board, FIntPoint(2, 8), EHueDir::East, EHueColor::B);
+	UTEST_TRUE(TEXT("Three sources placed"), Kept && East && North);
+	const TWeakObjectPtr<AHueSourceBlock> WeakKept(Kept), WeakEast(East), WeakNorth(North);
+
+	// Narrower: only the block in the cut-off column goes, and it leaves the world (not just the grid).
+	TestEqual(TEXT("Width 10 -> 8 removes the block in column 9"), Board->ResizeGrid(FIntPoint(8, 10)), 1);
+	TestEqual(TEXT("New size"), Board->GetGridSize(), FIntPoint(8, 10));
+	TestTrue(TEXT("The removed block is destroyed"), !WeakEast.IsValid() || !IsValid(WeakEast.Get()));
+	TestTrue(TEXT("Blocks inside stay where they were"), WeakKept.IsValid() && Board->GetBlockAt(FIntPoint(1, 1)) == WeakKept.Get());
+
+	// Shallower: the block in row 8 goes.
+	TestEqual(TEXT("Depth 10 -> 5 removes the block in row 8"), Board->ResizeGrid(FIntPoint(8, 5)), 1);
+	TestTrue(TEXT("Row 8 block destroyed"), !WeakNorth.IsValid() || !IsValid(WeakNorth.Get()));
+
+	// Larger again: the south-west corner stays put, so the remaining block keeps its cell and new cells are free.
+	TestEqual(TEXT("Growing removes nothing"), Board->ResizeGrid(FIntPoint(12, 14)), 0);
+	TestEqual(TEXT("Grown size"), Board->GetGridSize(), FIntPoint(12, 14));
+	TestTrue(TEXT("Kept block still at (1,1)"), Board->GetBlockAt(FIntPoint(1, 1)) == WeakKept.Get());
+	TestTrue(TEXT("A new far cell is inside and free"), Board->IsCellFree(FIntPoint(11, 13)));
+	const FBox Bounds = Board->GetWorldBounds();
+	TestEqual(TEXT("The floor covers the new width"), Bounds.GetSize().X, 12.0 * Board->GetCellSize(), 0.01);
+	TestEqual(TEXT("The floor covers the new depth"), Bounds.GetSize().Y, 14.0 * Board->GetCellSize(), 0.01);
+
+	TestTrue(TEXT("Sandbox limits are sane"), AHueboxCharacter::MinSandboxBoardSize >= 1
+		&& AHueboxCharacter::MaxSandboxBoardSize * Board->GetCellSize() <= 2900.f);
 	return true;
 }
 

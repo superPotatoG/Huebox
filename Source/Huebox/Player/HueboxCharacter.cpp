@@ -1,6 +1,8 @@
 #include "Player/HueboxCharacter.h"
 
+#include "Audio/HueAudio.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/HitResult.h"
@@ -46,6 +48,18 @@ namespace HueCharacterTuning
 	/** Feet below this height above the board top count as standing on a cell (conservative: placed modules are
 	 *  flat tiles now, but a block must never be placed into the capsule). */
 	static constexpr float BlockClearance = 100.f;
+
+	/** Ghost flight (F) and the top view (T). */
+	static constexpr float FlySpeed = 1000.f;
+	static constexpr float FlyBraking = 4000.f;
+	/** Fly and top view aim much further than the hand's reach on foot (the top view hangs ~11 m above a 10 x 10 board). */
+	static constexpr float LongInteractRange = 8000.f;
+	/** The top view's height leaves this much room around the board (the HUD panels cover the screen's sides). */
+	static constexpr float TopDownMargin = 1.3f;
+	/** The top view looks along -Y on the ground (south, towards the stage): the stage is at the top of the screen, as
+	 *  it is in front of the maker standing north of the board. */
+	static constexpr float TopDownYaw = -90.f;
+	static constexpr float TopDownPitch = -89.f;
 }
 
 namespace HueCharacterText
@@ -74,6 +88,9 @@ AHueboxCharacter::AHueboxCharacter()
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = HueCharacterTuning::WalkSpeed;
+		Movement->MaxFlySpeed = HueCharacterTuning::FlySpeed;
+		// Without braking a flying character keeps drifting after the key is released.
+		Movement->BrakingDecelerationFlying = HueCharacterTuning::FlyBraking;
 		Movement->bOrientRotationToMovement = false;
 	}
 
@@ -128,6 +145,32 @@ void AHueboxCharacter::BeginPlay()
 		}
 		Inventory->SelectSlot(0);
 	}
+
+	// Screenshots of the sandbox views (-HueShotView=top|fly, with -HueShot): switch after the shot has framed the board
+	// (AExhibitManager::PrepareVisualCheck at 1.5 s) and before it is taken (4 s).
+	FString ShotView;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-HueShotView="), ShotView))
+	{
+		const EHueSandboxView Wanted = ShotView.Equals(TEXT("top"), ESearchCase::IgnoreCase) ? EHueSandboxView::TopDown : EHueSandboxView::Fly;
+		// -HueShotGrow=N: the board N cells wider and deeper first (negative: smaller).
+		int32 Grow = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("-HueShotGrow="), Grow);
+		FTimerHandle Handle;
+		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this, Wanted, Grow]()
+		{
+			if (Grow != 0)
+			{
+				ResizeBoard(FIntPoint(Grow, Grow));
+			}
+			SetViewMode(Wanted);
+			if (Wanted == EHueSandboxView::Fly && Controller)
+			{
+				// Up and back a little, looking down on board and stage together.
+				SetActorLocation(GetActorLocation() + FVector(0.f, 400.f, 600.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Controller->SetControlRotation(FRotator(-35.f, -90.f, 0.f));
+			}
+		}), 2.5f, false);
+	}
 }
 
 void AHueboxCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -152,6 +195,12 @@ void AHueboxCharacter::FellOutOfWorld(const UDamageType& DmgType)
 {
 	// Deliberately no Super: AActor::FellOutOfWorld destroys the pawn, the game mode never restarts the player, and
 	// the controller would be left without a pawn (dead input, no HUD, carried modules lost).
+	// Back on foot (a flight that went below the floor ends here too).
+	if (ViewMode != EHueSandboxView::Walk)
+	{
+		SetViewMode(EHueSandboxView::Walk);
+	}
+
 	FVector Location = HueCharacterTuning::FallbackRespawnLocation;
 	FRotator Rotation(0.f, HueCharacterTuning::FallbackRespawnYaw, 0.f);
 
@@ -306,6 +355,9 @@ void AHueboxCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	// PauseMenu has bTriggerWhenPaused, so this binding also works while the world is paused.
 	Input->BindAction(Config->PauseMenu, ETriggerEvent::Started, this, &AHueboxCharacter::HandlePauseMenu);
 	Input->BindAction(Config->CycleSkin, ETriggerEvent::Started, this, &AHueboxCharacter::HandleCycleSkin);
+	Input->BindAction(Config->ToggleFly, ETriggerEvent::Started, this, &AHueboxCharacter::HandleToggleFly);
+	Input->BindAction(Config->ToggleTopView, ETriggerEvent::Started, this, &AHueboxCharacter::HandleToggleTopView);
+	Input->BindAction(Config->ResizeBoard, ETriggerEvent::Started, this, &AHueboxCharacter::HandleResizeBoard);
 }
 
 // ---- Input handlers -----------------------------------------------------------------------------------------
@@ -317,13 +369,23 @@ void AHueboxCharacter::HandleMove(const FInputActionValue& Value)
 		return;
 	}
 	const FVector2D Axis = Value.Get<FVector2D>();
+	if (ViewMode == EHueSandboxView::Fly)
+	{
+		// Ghost flight: forward is where the camera looks, up and down included.
+		const FRotator View = Controller->GetControlRotation();
+		AddMovementInput(View.Vector(), Axis.Y);
+		AddMovementInput(FRotationMatrix(View).GetScaledAxis(EAxis::Y), Axis.X);
+		return;
+	}
+	// On foot and in the top view: along the ground (the top view pans; the body only yaws).
 	AddMovementInput(GetActorForwardVector(), Axis.Y);
 	AddMovementInput(GetActorRightVector(), Axis.X);
 }
 
 void AHueboxCharacter::HandleLook(const FInputActionValue& Value)
 {
-	if (!Controller)
+	// The top view keeps looking straight down.
+	if (!Controller || ViewMode == EHueSandboxView::TopDown)
 	{
 		return;
 	}
@@ -544,6 +606,206 @@ void AHueboxCharacter::HandleCycleSkin()
 		*GetDefault<UHuePerformerSkin>(Next)->DisplayName.ToString()));
 }
 
+// ---- Sandbox views and board size ---------------------------------------------------------------------------
+
+void AHueboxCharacter::SetViewMode(EHueSandboxView NewMode)
+{
+	if (NewMode == ViewMode)
+	{
+		if (NewMode == EHueSandboxView::TopDown)
+		{
+			PlaceTopDownCamera();
+		}
+		return;
+	}
+
+	if (NewMode == EHueSandboxView::TopDown)
+	{
+		ViewBeforeTopDown = ViewMode;
+		LocationBeforeTopDown = GetActorLocation();
+		RotationBeforeTopDown = Controller ? Controller->GetControlRotation() : GetActorRotation();
+	}
+	ViewMode = NewMode;
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (NewMode == EHueSandboxView::Walk)
+	{
+		// Collision back first, then fall to whatever is below (the walk mode takes over on landing).
+		SetActorEnableCollision(true);
+		if (Movement)
+		{
+			Movement->bCheatFlying = false;
+			Movement->SetMovementMode(MOVE_Falling);
+		}
+	}
+	else
+	{
+		// The engine's own ghost cheat: no collision, flying, no automatic switch back to walking.
+		SetActorEnableCollision(false);
+		if (Movement)
+		{
+			Movement->StopMovementImmediately();
+			Movement->bCheatFlying = true;
+			Movement->SetMovementMode(MOVE_Flying);
+		}
+	}
+
+	if (NewMode == EHueSandboxView::TopDown)
+	{
+		PlaceTopDownCamera();
+	}
+	UpdateTarget();
+}
+
+void AHueboxCharacter::PlaceTopDownCamera()
+{
+	const AHueBoard* Board = GetBoardForSandboxTools();
+	if (!Board)
+	{
+		ShowMessage(EHueFeedbackKind::Info, TEXT("No board here to look down on"));
+		return;
+	}
+
+	// The camera's field of view and the window's shape decide how high the whole board fits: the board's width runs
+	// across the screen (horizontal FOV), its depth up the screen (vertical FOV = horizontal / aspect).
+	float HalfFovDegrees = 45.f;
+	float Aspect = 16.f / 9.f;
+	if (const APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		if (PC->PlayerCameraManager)
+		{
+			HalfFovDegrees = PC->PlayerCameraManager->GetFOVAngle() * 0.5f;
+		}
+		int32 ViewX = 0;
+		int32 ViewY = 0;
+		PC->GetViewportSize(ViewX, ViewY);
+		if (ViewX > 0 && ViewY > 0)
+		{
+			Aspect = static_cast<float>(ViewX) / static_cast<float>(ViewY);
+		}
+	}
+	const float TanHorizontal = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(HalfFovDegrees, 10.f, 80.f)));
+	const float TanVertical = TanHorizontal / FMath::Max(Aspect, 0.1f);
+
+	const FBox Bounds = Board->GetWorldBounds();
+	const FVector Center = Bounds.GetCenter();
+	const FVector Extent = Bounds.GetExtent();
+	const float Height = FMath::Max(Extent.X / TanHorizontal, Extent.Y / TanVertical) * HueCharacterTuning::TopDownMargin;
+
+	// The camera sits EyeHeight above the actor.
+	const FVector Location(Center.X, Center.Y, Bounds.Max.Z + Height - HueCharacterTuning::EyeHeight);
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		Movement->StopMovementImmediately();
+	}
+	SetActorLocation(Location, /*bSweep*/ false, nullptr, ETeleportType::TeleportPhysics);
+	if (Controller)
+	{
+		Controller->SetControlRotation(FRotator(HueCharacterTuning::TopDownPitch, HueCharacterTuning::TopDownYaw, 0.f));
+	}
+}
+
+void AHueboxCharacter::HandleToggleFly()
+{
+	const bool bFlying = ViewMode == EHueSandboxView::Fly;
+	SetViewMode(bFlying ? EHueSandboxView::Walk : EHueSandboxView::Fly);
+	ShowMessage(EHueFeedbackKind::Info, bFlying
+		? TEXT("On foot again")
+		: TEXT("Flying: W flies where you look, no walls - F to land"));
+}
+
+void AHueboxCharacter::HandleToggleTopView()
+{
+	if (ViewMode != EHueSandboxView::TopDown)
+	{
+		SetViewMode(EHueSandboxView::TopDown);
+		ShowMessage(EHueFeedbackKind::Info, TEXT("Top view: WASD pans, build as usual - T to go back"));
+		return;
+	}
+
+	// Back to where the top view was entered from, looking the same way.
+	SetViewMode(ViewBeforeTopDown);
+	SetActorLocation(LocationBeforeTopDown, /*bSweep*/ false, nullptr, ETeleportType::TeleportPhysics);
+	if (Controller)
+	{
+		Controller->SetControlRotation(RotationBeforeTopDown);
+	}
+	UpdateTarget();
+}
+
+void AHueboxCharacter::HandleResizeBoard(const FInputActionValue& Value)
+{
+	const FVector2D Axis = Value.Get<FVector2D>();
+	const FIntPoint Delta(FMath::RoundToInt(Axis.X), FMath::RoundToInt(Axis.Y));
+	if (Delta != FIntPoint::ZeroValue)
+	{
+		ResizeBoard(Delta);
+	}
+}
+
+AHueBoard* AHueboxCharacter::GetBoardForSandboxTools() const
+{
+	const AExhibitManager* Manager = AExhibitManager::Get(this);
+	if (!Manager)
+	{
+		return nullptr;
+	}
+	if (AHueBoard* Near = Manager->FindBoardNear(GetActorLocation()))
+	{
+		return Near;
+	}
+	// Flying far off: the sandbox has one board, so that is the one.
+	const TArray<TObjectPtr<AHueBoard>>& Boards = Manager->GetBoards();
+	return Boards.Num() == 1 ? Boards[0].Get() : nullptr;
+}
+
+bool AHueboxCharacter::ResizeBoard(FIntPoint Delta)
+{
+	if (!AHueboxGameMode::HasUnlimitedSupply(this))
+	{
+		ShowMessage(EHueFeedbackKind::Info, TEXT("The board size can only be changed in the sandbox"));
+		return false;
+	}
+	if (BuildTool && !BuildTool->IsEditingAllowed())
+	{
+		ShowMessage(EHueFeedbackKind::Warning, HueCharacterText::ResetBeforeEditing);
+		return false;
+	}
+	AHueBoard* Board = GetBoardForSandboxTools();
+	if (!Board)
+	{
+		ShowMessage(EHueFeedbackKind::Info, TEXT("Go to the board to resize it"));
+		return false;
+	}
+
+	const FIntPoint OldSize = Board->GetGridSize();
+	const FIntPoint NewSize(
+		FMath::Clamp(OldSize.X + Delta.X, MinSandboxBoardSize, MaxSandboxBoardSize),
+		FMath::Clamp(OldSize.Y + Delta.Y, MinSandboxBoardSize, MaxSandboxBoardSize));
+	if (NewSize == OldSize)
+	{
+		ShowMessage(EHueFeedbackKind::Info, FString::Printf(TEXT("The board is %d x %d - sides can be %d to %d cells"),
+			OldSize.X, OldSize.Y, MinSandboxBoardSize, MaxSandboxBoardSize));
+		return false;
+	}
+
+	const int32 Removed = Board->ResizeGrid(NewSize);
+	FString Message = FString::Printf(TEXT("Board %d x %d"), NewSize.X, NewSize.Y);
+	if (Removed > 0)
+	{
+		Message += FString::Printf(TEXT(" - %d block%s outside it removed"), Removed, Removed == 1 ? TEXT("") : TEXT("s"));
+	}
+	ShowMessage(Removed > 0 ? EHueFeedbackKind::Warning : EHueFeedbackKind::Info, Message);
+	UHueAudioSubsystem::Play(this, Removed > 0 ? EHueCue::Collect : EHueCue::Place);
+
+	if (ViewMode == EHueSandboxView::TopDown)
+	{
+		PlaceTopDownCamera();
+	}
+	UpdateTarget();
+	return true;
+}
+
 // ---- Targeting ----------------------------------------------------------------------------------------------
 
 void AHueboxCharacter::UpdateTarget()
@@ -561,7 +823,8 @@ void AHueboxCharacter::UpdateTarget()
 	}
 
 	const FVector Start = Camera->GetComponentLocation();
-	const FVector End = Start + Camera->GetForwardVector() * InteractRange;
+	const float Range = ViewMode == EHueSandboxView::Walk ? InteractRange : FMath::Max(InteractRange, HueCharacterTuning::LongInteractRange);
+	const FVector End = Start + Camera->GetForwardVector() * Range;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HueInteractTrace), /*bTraceComplex*/ false, this);
 	FHitResult Hit;
@@ -578,7 +841,8 @@ void AHueboxCharacter::UpdateTarget()
 
 bool AHueboxCharacter::IsStandingOnCell(const AHueBoard* Board, FIntPoint Cell) const
 {
-	if (!Board || !Board->IsInside(Cell))
+	// Flying or looking down from above: the body has no collision and stands on nothing.
+	if (!Board || !Board->IsInside(Cell) || ViewMode != EHueSandboxView::Walk)
 	{
 		return false;
 	}

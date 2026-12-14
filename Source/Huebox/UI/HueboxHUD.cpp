@@ -469,6 +469,10 @@ namespace HueHUD
 		{ TEXT("Wheel, 1-8"), TEXT("Select hotbar slot") },
 		{ TEXT("G"),          TEXT("Drop one selected module") },
 		{ TEXT("K"),          TEXT("Next performer skin") },
+		{ TEXT("F"),          TEXT("Fly on / off (no walls; W flies where you look)") },
+		{ TEXT("T"),          TEXT("Top view of the board on / off (WASD pans)") },
+		{ TEXT("- / ="),      TEXT("Board width -1 / +1") },
+		{ TEXT("[ / ]"),      TEXT("Board depth -1 / +1") },
 		{ TEXT("Space"),      TEXT("Start / pause / resume the run of this board") },
 		{ TEXT("R"),          TEXT("Stop and reset the attempt (layout kept)") },
 		{ TEXT("H"),          TEXT("Toggle this help") },
@@ -854,6 +858,24 @@ void AHueboxHUD::DrawBoardPanel(const APawn* Pawn, AExhibitManager* Manager, EHu
 		if (Index != INDEX_NONE && Count > 1)
 		{
 			HueHUD::AddLine(Lines, FString::Printf(TEXT("Board %d of %d    Tab / ]: next    [: previous"), Index + 1, Count), HueHUD::DimColor);
+		}
+	}
+
+	// Sandbox: how the maker moves and the board's size (both changeable here).
+	if (Context == EHudContext::Sandbox)
+	{
+		if (const AHueboxCharacter* Maker = Cast<AHueboxCharacter>(Pawn))
+		{
+			const TCHAR* ViewName = TEXT("on foot");
+			switch (Maker->GetViewMode())
+			{
+			case EHueSandboxView::Fly:     ViewName = TEXT("flying"); break;
+			case EHueSandboxView::TopDown: ViewName = TEXT("top view"); break;
+			default: break;
+			}
+			const FIntPoint Size = Board->GetGridSize();
+			HueHUD::AddLine(Lines, FString::Printf(TEXT("View: %s (F fly, T top)    Board %d x %d (- = width, [ ] depth)"),
+				ViewName, Size.X, Size.Y), HueHUD::DimColor);
 		}
 	}
 

@@ -119,6 +119,9 @@ void UHueInputConfig::BuildDefaults()
 
 	// Sandbox: next performer skin.
 	CycleSkin    = HueInputPrivate::MakeAction(this, TEXT("IA_CycleSkin"),    EInputActionValueType::Boolean);
+	ToggleFly    = HueInputPrivate::MakeAction(this, TEXT("IA_ToggleFly"),    EInputActionValueType::Boolean);
+	ToggleTopView = HueInputPrivate::MakeAction(this, TEXT("IA_ToggleTopView"), EInputActionValueType::Boolean);
+	ResizeBoard  = HueInputPrivate::MakeAction(this, TEXT("IA_ResizeBoard"),  EInputActionValueType::Axis2D);
 
 	// Menus (owned by the player controller).
 	MenuUp       = HueInputPrivate::MakeAction(this, TEXT("IA_MenuUp"),       EInputActionValueType::Boolean);
@@ -221,6 +224,14 @@ void UHueInputConfig::BuildDefaults()
 	HueInputPrivate::Map(Context, PauseMenu, EKeys::Escape);
 	HueInputPrivate::Map(Context, PauseMenu, EKeys::P);
 	HueInputPrivate::Map(Context, CycleSkin, EKeys::K);
+	HueInputPrivate::Map(Context, ToggleFly, EKeys::F);
+	HueInputPrivate::Map(Context, ToggleTopView, EKeys::T);
+
+	// ResizeBoard (Axis2D: X = width, Y = depth), the same swizzle / negate scheme as Move.
+	HueInputPrivate::Map(Context, ResizeBoard, EKeys::Equals);
+	HueInputPrivate::Map(Context, ResizeBoard, EKeys::Hyphen, { HueInputPrivate::MakeNegate(Context) });
+	HueInputPrivate::Map(Context, ResizeBoard, EKeys::RightBracket, { HueInputPrivate::MakeSwizzleYXZ(Context) });
+	HueInputPrivate::Map(Context, ResizeBoard, EKeys::LeftBracket, { HueInputPrivate::MakeSwizzleYXZ(Context), HueInputPrivate::MakeNegate(Context) });
 
 	MappingContext = Context;
 

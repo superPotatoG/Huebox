@@ -35,6 +35,9 @@ public:
 	FIntPoint GetGridSize() const { return GridSize; }
 	float GetCellSize() const { return CellSize; }
 	void SetGridSize(FIntPoint InSize);
+	/** Sandbox resize: like SetGridSize (the south-west corner stays put), but blocks that end up outside the grid are
+	 *  destroyed instead of left lying in the world. Returns how many were removed. */
+	int32 ResizeGrid(FIntPoint InSize);
 	bool IsInside(FIntPoint Cell) const;
 	/** World position of the centre of a cell, at the top surface of the board. */
 	FVector CellToWorld(FIntPoint Cell) const;

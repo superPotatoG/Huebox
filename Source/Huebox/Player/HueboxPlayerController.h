@@ -32,7 +32,9 @@ enum class EHueMenuAction : uint8
 	OpenSandbox,
 	/** Closes a card (back to the title screen's menu if it was opened from there). */
 	DismissCard,
-	ShowCredits
+	ShowCredits,
+	/** Fullscreen (borderless) <-> a window; the menu stays open and the choice is saved for the next start. */
+	ToggleWindowMode
 };
 
 /** One menu entry (plain data; the HUD draws them, the controller runs them). */
@@ -94,6 +96,12 @@ public:
 	void MoveMenuSelection(int32 Delta);
 	/** Runs entry Index of the open menu. */
 	void ActivateMenuItem(int32 Index);
+
+	/** The game runs in a window (not fullscreen). Reads the live window, so Alt+Enter is reflected too. */
+	static bool IsGameWindowed();
+	/** Switches between borderless fullscreen and a window (3/4 of the desktop, 16:9) and saves the choice. Returns
+	 *  false where it cannot apply (Play-In-Editor). */
+	static bool ToggleWindowMode();
 
 	/** Applies the cursor / input mode for InPawn (called on BeginPlay and on every possession). */
 	void ApplyInputModeForPawn(const APawn* InPawn);

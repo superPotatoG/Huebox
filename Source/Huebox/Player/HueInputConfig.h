@@ -19,6 +19,9 @@ class UInputMappingContext;
  *   Z / X .............. Delay of targeted delay block -0.25 s / +0.25 s
  *   Mouse wheel, 1..9 .. Select hotbar slot
  *   K .................. Next performer skin (sandbox)
+ *   F .................. Ghost flight on / off (sandbox: no collision, W flies where you look)
+ *   T .................. Top view of the board on / off (sandbox)
+ *   - / =, [ / ] ....... Board width / depth -1 / +1 (sandbox)
  *   G .................. Drop one of the selected module on the floor
  *   Space .............. Start / pause / resume the run of the board you stand at
  *   R .................. Stop and reset the attempt (layout is kept)
@@ -52,6 +55,9 @@ public:
 	UPROPERTY(Transient) TObjectPtr<UInputAction> ToggleHelp;    // Bool (H)
 	UPROPERTY(Transient) TObjectPtr<UInputAction> PauseMenu;     // Bool (Esc / P), triggers while paused
 	UPROPERTY(Transient) TObjectPtr<UInputAction> CycleSkin;     // Bool (K), sandbox: next performer skin
+	UPROPERTY(Transient) TObjectPtr<UInputAction> ToggleFly;     // Bool (F), sandbox: ghost flight on / off
+	UPROPERTY(Transient) TObjectPtr<UInputAction> ToggleTopView; // Bool (T), sandbox: top view of the board on / off
+	UPROPERTY(Transient) TObjectPtr<UInputAction> ResizeBoard;   // Axis2D, sandbox: X = width (- / =), Y = depth ([ / ])
 
 	// ---- Menus (AHueboxPlayerController); all trigger while paused ------------------------------------------
 	UPROPERTY(Transient) TObjectPtr<UInputAction> MenuUp;        // Bool (W, Up)

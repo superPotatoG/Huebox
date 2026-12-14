@@ -54,3 +54,8 @@ Content/Developers/
 
 # Generated sound effects (Scripts/audio/gen_sfx.py writes them; the imported assets live in Content/Huebox/Audio)
 Scripts/audio/wav/
+
+# Screen recordings (large; shared outside git)
+*.mp4
+*.mkv
+*.mov
